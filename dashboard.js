@@ -515,7 +515,7 @@ function reviewerBoard(c){
     const pd=ap.filter(r=>['pending','awaitLeader'].includes(appealStage(r))).length;
     const sug=podSuggestions.filter(s=>s.author===rev.name&&s.status==='是').length;
     const fl=failList.filter(f=>f.reviewer===rev.id);
-    return{...rev,idx:i,inspected,passed,mail,chat,need,ok,sp,mt,lr,pd,pass:ok+sp,fail:mt+lr,
+    return{...rev,idx:['Antigone','Heloise'].indexOf(rev.id),inspected,passed,mail,chat,need,ok,sp,mt,lr,pd,pass:ok+sp,fail:mt+lr,
       rate:inspected?(passed/inspected*100).toFixed(2)+'%':'—',
       arate:needAll?(ok/needAll*100).toFixed(1)+'%':'—',sug,fl,
       cats:catCounts(fl).slice(0,3)};
