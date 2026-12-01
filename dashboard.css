@@ -392,6 +392,36 @@ dialog::backdrop{background:rgba(15, 23, 42, 0.4);backdrop-filter:blur(2px)}
 .cat-side{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:11.5px;border:1px solid #e2e8f0}
 .chip b{color:#0f172a}
+
+/* ---- QC: donut + horizontal bars + 3-level tree ---- */
+.qc-split{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:start;margin-bottom:14px}
+.qc-donut{display:flex;flex-direction:column;align-items:center;gap:10px}
+.donut{width:180px;height:180px}
+.cat-legend{display:flex;flex-direction:column;gap:6px;width:100%}
+.cat-leg{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;font-size:12px;color:#334155}
+.cat-leg b{font-weight:600;color:#0f172a}
+.cat-leg span:last-child{color:#64748b;font-size:11.5px;white-space:nowrap}
+.tree-dot{display:inline-block;width:9px;height:9px;border-radius:3px}
+.qc-top h4{margin:0 0 10px;font-size:12.5px;color:#475569;font-weight:700;letter-spacing:.02em}
+.hbars{display:flex;flex-direction:column;gap:8px}
+.hbar{display:grid;grid-template-columns:132px minmax(60px,1fr) 92px;gap:10px;align-items:center;font-size:12px}
+.hbar-name{color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbar-track{height:12px;background:#eef2f7;border-radius:999px;overflow:hidden}
+.hbar-fill{height:100%;border-radius:999px}
+.hbar-val{text-align:right;color:#64748b;white-space:nowrap}
+.hbar-val b{color:#0f172a}
+.tree-details,.reg-details{margin-top:14px}
+.tree-details summary,.reg-details summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#4361ee;padding:6px 0}
+.tree-table tr.tree-l1 td{background:#f8fafc;border-top:1px solid #e2e8f0}
+.tree-table tr.tree-l2 td{color:#475569;font-size:12px}
+.tree-table tr.tree-l2 td:first-child{padding-left:22px;color:#94a3b8}
+.tree-table td:nth-child(3),.tree-table th:nth-child(3){text-align:center}
+@media (max-width:960px){
+  .qc-split{grid-template-columns:1fr}
+  .donut{width:150px;height:150px}
+  .hbar{grid-template-columns:100px minmax(50px,1fr) 80px}
+}
+
 @media (max-width:960px){
   .cat-grid{grid-template-columns:1fr}
   .cat-row{grid-template-columns:84px minmax(60px,1fr) 92px 64px}
