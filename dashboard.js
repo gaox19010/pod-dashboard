@@ -213,6 +213,7 @@ function qcDaily(c){
   });
 }
 
+const QC_VERSION_GATE = '20261201_qc_v2';
 function qcRateChart(data){
   const pts=data.map((d,i)=>({...d,i})).filter(d=>d.rate!==null);
   if(!pts.length)return'<div class="empty">本周期暂无抽检记录。</div>';
@@ -454,7 +455,6 @@ function reviewerBoard(c){
   dayRows.forEach(r=>{typeTotals.general+=r.general;typeTotals.special+=r.special;typeTotals.chat+=r.chat;});
   const qcDays=dayRows.filter(r=>r.total).map(r=>r.day);
   const lastQc=qcDays.at(-1)||'';
-  const backupTotal=dayRows.reduce((n,d)=>n+d.backup,0);
   const periodNote=!qcDays.length?'本周期暂无抽检记录。':`${qcDays.length} 个抽检日，最近 ${lastQc}。`;
 
   const roles=V.appealsReviewerRoles||{};
@@ -556,7 +556,7 @@ function reviewerBoard(c){
   return cards(topCards)+
   panel(`${periodLabel} 每日数据`,`${periodNote} 合格率与抽检量均含后备抽检。`,
     `<div class="qc-charts"><div class="qc-chart"><h3>每日合格率</h3>${qcRateChart(dayRows)}</div><div class="qc-chart"><h3>每日抽检量</h3>${qcVolumeChart(dayRows,revPick)}</div></div>`)+
-  panel(`${periodLabel} 质检员`,`抽检量按质检报数校准：主质检员约 ${QC_CAP} 次/日，其余计后备管理（${fmt(backupTotal)} 次）。`,
+  panel(`${periodLabel} 质检员`,`抽检量按质检报数校准：主质检员约 ${QC_CAP} 次/日，其余计后备管理。`,
     `<div class="split-grid${revPick==='all'?'':' single'}">${revCards}</div>`)+
   panel(`${periodLabel} 问题结构`,failList.length?`不合格 ${failList.length} 条。`:'',
     failList.length?`${cat1.length?hbars(cat1,failList.length,x=>x.color):''}${probPeople}<details class="tree-details"><summary>展开 一类 → 二类 → 三类 明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
