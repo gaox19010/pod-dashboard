@@ -366,7 +366,7 @@ function reviewerBoard(c){
   const sampleDays=[...new Set(samples.map(r=>r.replyDate))].sort();
   const lastSample=sampleDays.at(-1)||'';
   const coverage=!sampleDays.length?'所选周期暂无抽检记录。':`已覆盖 ${sampleDays.length} 个有抽检记录的日期${lastSample<c.e?`；源表抽检记录截至 ${lastSample}，之后日期暂无记录`:''}。`;
-  const coverageExtra=c.s.startsWith('2026-11')&&lastSample?' 11/29 源表无抽检记录；11/30 当日数据尚未回填，故图表末两日为空白占位。':'';
+  const coverageExtra=c.s.startsWith('2026-11')&&lastSample?' 11/29–11/30 源表暂无抽检记录，故图表末两日为空白占位。':'';
 
   const revDefs=[
     {id:'Antigone',name:'张婷',team:'深圳3组',module:'深圳3组 邮件/会话质检'},
