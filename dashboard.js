@@ -526,10 +526,10 @@ function reviewerBoard(c){
     [`${focus.name} 抽检量`,fmt(focus.inspected),`判定不合格 ${fmt(focus.fl.length)} 条`],
     ['复议成功',`${focus.ok}/${needAll||0}`,`成功率 ${focus.arate}`],
     ['已采纳建议',`${focus.sug} 条`,'仅统计已采纳'],
-    [`${periodLabel} 合格率`,overallRate,`全组合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`]
+    ['组合格率',overallRate,`全组合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`]
   ]:[
-    [`${periodLabel} 质检合格率`,overallRate,`合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`],
-    [`${periodLabel} 抽检总量`,fmt(totInspected),`邮件 ${fmt(typeTotals.general+typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`],
+    ['质检合格率',overallRate,`合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`],
+    ['抽检总量',fmt(totInspected),`邮件 ${fmt(typeTotals.general+typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`],
     ['复议成功',hasAppeals?`${appealsSuccess}/${needAll}`:'—',hasAppeals?`成功率 ${appealsRate}`:'复议台账仅覆盖 11 月'],
     ['已采纳建议',hasSug?`${adopted} 条`:'—',hasSug?'只统计已采纳':'建议台账仅覆盖 11 月']
   ];
