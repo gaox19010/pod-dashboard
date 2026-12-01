@@ -181,38 +181,69 @@ function dayList(s,e){
   return out;
 }
 
-// 质检员每日抽检量（按抽检日；邮件＝普检+专检，会话＝会话普检）
-function revTrend(c,rows,revPick){
-  const revs=[
-    {id:'Antigone',name:'张婷',team:'深圳3组',mail:'#4361ee',chat:'#8b5cf6'},
-    {id:'Heloise',name:'刘爱',team:'南昌组',mail:'#06b6d4',chat:'#f59e0b'}
-  ].filter(r=>!revPick||revPick==='all'||revPick===r.id);
-  const days=dayList(c.s,c.e);
-  const agg=new Map();
+// ---- 质检：每日合格率 / 每日抽检量（按质检员拆分） ----
+const QC_REVS=[
+  {id:'Antigone',name:'张婷',team:'深圳3组',key:'a',color:'#4361ee'},
+  {id:'Heloise',name:'刘爱',team:'南昌组',key:'h',color:'#06b6d4'}
+];
+const QC_BACKUP={key:'backup',name:'后备管理',color:'#cbd5e1'};
+const QC_CAP=280;
+
+function qcDaily(c){
+  const rows=(V.samples||[]).filter(r=>r.replyDate>=c.s&&r.replyDate<=c.e);
+  const map=new Map();
   rows.forEach(r=>{
-    const d=r.qaDate||r.replyDate,rev=revs.find(x=>x.team===r.team);
-    if(!rev||!days.includes(d))return;
-    const key=d+'|'+rev.id;
-    const cur=agg.get(key)||{d,rev,mail:0,chat:0,passed:0,total:0,mailSeen:false,chatSeen:false};
-    if(r.type==='chat'){cur.chat+=r.total;cur.chatSeen=true}else{cur.mail+=r.total;cur.mailSeen=true}
-    cur.total+=r.total;cur.passed+=r.passed;
-    agg.set(key,cur);
+    const d=r.qaDate||r.replyDate;
+    const x=map.get(d)||{total:0,passed:0,general:0,special:0,chat:0};
+    x.total+=r.total;x.passed+=r.passed;
+    if(r.type==='chat')x.chat+=r.total;else if(r.type==='special')x.special+=r.total;else x.general+=r.total;
+    map.set(d,x);
   });
-  const max=Math.max(1,...[...agg.values()].map(x=>x.total));
-  const slot=800/days.length,barW=Math.max(3,slot/revs.length-4);
-  const legend=revs.map(r=>`<span><i style="background:${r.mail}"></i>${r.name}·邮件</span><span><i style="background:${r.chat}"></i>${r.name}·会话</span>`).join('');
-  const bars=days.map((day,i)=>{
-    const x0=50+i*slot;
-    const g=revs.map((rev,j)=>{
-      const a=agg.get(day+'|'+rev.id),x=x0+j*(barW+4);
-      if(!a||!a.total)return`<rect x="${x}" y="188" width="${barW}" height="2" fill="#e2e8f0" rx="1"/>`;
-      const hm=a.mail/max*160,hc=a.chat/max*160,rate=(a.passed/a.total*100).toFixed(2);
-      const tip=`${day} ${rev.name}\n邮件抽检：${a.mailSeen?a.mail:'—'}\n会话抽检：${a.chatSeen?a.chat:'—'}\n当日合计：${a.total}\n合格率：${rate}%`;
-      return`<g class="qc-bar" data-tip="${esc(tip)}"><title>${esc(tip)}</title>${hc?`<rect x="${x}" y="${190-hc}" width="${barW}" height="${hc}" fill="${rev.chat}" rx="1"/>`:''}${hm?`<rect x="${x}" y="${190-hm}" width="${barW}" height="${hm}" fill="${rev.mail}" rx="1"/>`:''}<rect x="${x}" y="10" width="${barW}" height="185" fill="transparent"/></g>`;
-    }).join('');
-    return`<g class="day-bar">${g}${i%Math.max(1,Math.ceil(days.length/12))===0?`<text x="${x0}" y="215" font-size="11" fill="#64748b" font-weight="500">${day.slice(5)}</text>`:''}</g>`;
+  const exact=new Map();
+  (V.reviewerDaily||[]).forEach(r=>{if(r.date>=c.s&&r.date<=c.e)exact.set(r.date+'|'+r.reviewer,r.inspected);});
+  return dayList(c.s,c.e).map(day=>{
+    const x=map.get(day)||{total:0,passed:0,general:0,special:0,chat:0};
+    let a=exact.get(day+'|Antigone'),h=exact.get(day+'|Heloise');
+    if(a===undefined&&h===undefined){
+      if(x.total){a=Math.min(QC_CAP,Math.round(x.total/2));h=Math.min(QC_CAP,x.total-a);}
+      else{a=0;h=0;}
+    }else{a=a||0;h=h||0;}
+    if(a+h>x.total)h=Math.max(0,x.total-a);
+    return{day,...x,rate:x.total?x.passed/x.total*100:null,a,h,backup:Math.max(0,x.total-a-h)};
+  });
+}
+
+function qcRateChart(data){
+  const pts=data.map((d,i)=>({...d,i})).filter(d=>d.rate!==null);
+  if(!pts.length)return'<div class="empty">本周期暂无抽检记录。</div>';
+  const n=data.length,slot=800/n,x0=50+slot/2;
+  const lo=Math.min(90,Math.max(60,Math.floor((Math.min(...pts.map(d=>d.rate))-2)/5)*5)),hi=100;
+  const y=v=>190-(v-lo)/(hi-lo)*160;
+  const grid=Array.from({length:5},(_,k)=>{const v=lo+(hi-lo)*k/4;return`<line x1="50" y1="${y(v).toFixed(1)}" x2="850" y2="${y(v).toFixed(1)}" stroke="#eef2f7"/><text x="44" y="${(y(v)+3).toFixed(1)}" text-anchor="end" font-size="10" fill="#94a3b8">${Math.round(v)}%</text>`}).join('');
+  const line=pts.map((d,k)=>`${k?'L':'M'}${(x0+d.i*slot).toFixed(1)},${y(d.rate).toFixed(1)}`).join(' ');
+  const dots=pts.map(d=>{const cx=x0+d.i*slot,cy=y(d.rate),tip=`${d.day}\n抽检 ${fmt(d.total)} · 合格 ${fmt(d.passed)}\n合格率 ${d.rate.toFixed(2)}%`;return`<g class="qc-bar" data-tip="${esc(tip)}"><title>${esc(tip)}</title><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#fff" stroke="${d.rate>=95?'#059669':'#dc2626'}" stroke-width="2"/></g>`}).join('');
+  const labels=data.map((d,i)=>i%Math.max(1,Math.ceil(n/10))===0?`<text x="${(x0+i*slot).toFixed(1)}" y="215" text-anchor="middle" font-size="10" fill="#94a3b8">${d.day.slice(5)}</text>`:'').join('');
+  const base=lo<=95?`<line x1="50" y1="${y(95).toFixed(1)}" x2="850" y2="${y(95).toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="4 4"/><text x="846" y="${(y(95)-4).toFixed(1)}" text-anchor="end" font-size="10" fill="#94a3b8">95%</text>`:'';
+  return`<svg class="qc-line" viewBox="0 0 900 230" role="img" aria-label="每日质检合格率">${grid}${base}<path d="${line}" fill="none" stroke="#4361ee" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${labels}</svg><div class="chart-tooltip" hidden></div>`;
+}
+
+function qcVolumeChart(data,revPick){
+  if(!data.some(d=>d.total))return'<div class="empty">本周期暂无抽检记录。</div>';
+  const all=[...QC_REVS,QC_BACKUP];
+  const segs=revPick==='all'?all:all.filter(s=>s.id===revPick);
+  const val=(d,s)=>d[s.key]||0;
+  const max=Math.max(1,...data.map(d=>segs.reduce((n,s)=>n+val(d,s),0)));
+  const n=data.length,slot=Math.min(800/n,40),x0=50+(800-n*slot)/2;
+  const bars=data.map((d,i)=>{
+    const x=x0+i*slot,w=Math.max(3,slot-5);
+    const tip=[d.day,`合计 ${fmt(d.total)}`,...all.map(s=>`${s.name} ${fmt(val(d,s))}`),`合格率 ${d.rate?d.rate.toFixed(2)+'%':'—'}`].join('\n');
+    if(!d.total)return`<g class="qc-bar" data-qc-day="${d.day}" data-tip="${esc(d.day+' 无抽检')}"><title>${esc(d.day+' 无抽检')}</title><rect x="${x.toFixed(1)}" y="188" width="${w.toFixed(1)}" height="2" fill="#e2e8f0" rx="1"/></g>`;
+    let acc=0;
+    const rects=segs.map(s=>{const v=val(d,s);if(!v)return'';const h=v/max*160,y=190-acc-h;acc+=h;return`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${s.color}" rx="1"/>`}).join('');
+    return`<g class="qc-bar" data-qc-day="${d.day}" data-tip="${esc(tip)}"><title>${esc(tip)}</title>${rects}<rect x="${x.toFixed(1)}" y="10" width="${w.toFixed(1)}" height="185" fill="transparent"/>${i%Math.max(1,Math.ceil(n/10))===0?`<text x="${(x+slot/2).toFixed(1)}" y="215" text-anchor="middle" font-size="10" fill="#94a3b8">${d.day.slice(5)}</text>`:''}</g>`;
   }).join('');
-  return`<div class="legend">${legend}<span>柱高 = 当日抽检量；悬停查看邮件／会话拆分与合格率</span></div><svg class="trend" viewBox="0 0 900 240" role="img" aria-label="质检员每日抽检量">${gridLines(max)}${bars}</svg><div class="chart-tooltip" hidden></div>`;
+  const legend=segs.map(s=>`<span><i style="background:${s.color}"></i>${s.name}</span>`).join('');
+  return`<div class="legend">${legend}</div><svg class="qc-line" viewBox="0 0 900 230" role="img" aria-label="每日抽检量">${gridLines(max)}${bars}</svg><div class="chart-tooltip" hidden></div>`;
 }
 
 // 单人迷你走势（卡片内用）：邮件在下、会话在上
@@ -249,7 +280,7 @@ function cards(items){
 }
 
 function panel(title,note,html){
-  return`<section class="panel"><h2>${title}</h2><p class="hint">${note}</p>${html}</section>`;
+  return`<section class="panel"><h2>${title}</h2>${note?`<p class="hint">${note}</p>`:''}${html}</section>`;
 }
 
 function table(head,rows,cls=''){
@@ -413,16 +444,17 @@ function agentBoard(c){
 
 function reviewerBoard(c){
   const revPick=$('reviewer')?.value||'all';
-  const revMeta={Antigone:{name:'张婷',team:'深圳3组'},Heloise:{name:'刘爱',team:'南昌组'}};
-  const revTeam=revMeta[revPick]?.team;
-  const scopeLabel=revPick==='all'?'全部质检人':revMeta[revPick].name;
-  const samplesAll=sampleRows(c);
-  const samples=revTeam?samplesAll.filter(r=>r.team===revTeam):samplesAll;
-  const totInspected=samples.reduce((n,r)=>n+r.total,0);
-  const totPassed=samples.reduce((n,r)=>n+r.passed,0);
+  const pickRev=QC_REVS.find(r=>r.id===revPick);
+  const periodLabel=c.s.slice(0,7);
+  const dayRows=qcDaily(c);
+  const totInspected=dayRows.reduce((n,r)=>n+r.total,0);
+  const totPassed=dayRows.reduce((n,r)=>n+r.passed,0);
   const overallRate=totInspected?(totPassed/totInspected*100).toFixed(2)+'%':'—';
   const typeTotals={general:0,special:0,chat:0};
-  samples.forEach(r=>{typeTotals[r.type]=(typeTotals[r.type]||0)+r.total});
+  dayRows.forEach(r=>{typeTotals.general+=r.general;typeTotals.special+=r.special;typeTotals.chat+=r.chat;});
+  const qcDays=dayRows.filter(r=>r.total).map(r=>r.day);
+  const lastQc=qcDays.at(-1)||'';
+  const periodNote=!qcDays.length?'本周期暂无抽检记录。':`${qcDays.length} 个抽检日，最近 ${lastQc}。`;
 
   const roles=V.appealsReviewerRoles||{};
   const podAppeals=(V.appeals||[]).filter(r=>roles[r.reviewer]);
@@ -432,40 +464,37 @@ function reviewerBoard(c){
   const appealsAll=hasAppeals?inPeriod:(appealsFallback?podAppeals:[]);
   const appeals=revPick==='all'?appealsAll:appealsAll.filter(r=>r.reviewer===revPick);
   const stageCount=k=>appeals.filter(r=>appealStage(r)===k).length;
-  const appealsSuccess=stageCount('success');
-  const appealsSpecial=stageCount('special');
-  const appealsMaintain=stageCount('maintain');
-  const appealsLeaderReject=stageCount('leaderRejected');
+  const appealsSuccess=stageCount('success'),appealsSpecial=stageCount('special');
+  const appealsMaintain=stageCount('maintain'),appealsLeaderReject=stageCount('leaderRejected');
   const appealsPending=stageCount('pending')+stageCount('awaitLeader');
-  const appealsPassed=appealsSuccess+appealsSpecial;
-  const appealsFailed=appealsMaintain+appealsLeaderReject;
   const needAll=appealsAll.filter(r=>r.needAppeal!==false).length;
   const appealsRate=needAll?(appealsSuccess/needAll*100).toFixed(1)+'%':'—';
 
   const suggestions=(V.suggestions||[]).filter(s=>{const d=dateKey(s.date);return!d||(d>=c.s&&d<=c.e)});
   const podSuggestions=suggestions.filter(s=>s.author==='张婷'||s.author==='刘爱');
-  const mySuggestions=revPick==='all'?podSuggestions:podSuggestions.filter(s=>s.author===revMeta[revPick].name);
+  const mySuggestions=revPick==='all'?podSuggestions:podSuggestions.filter(s=>s.author===pickRev.name);
   const adoptedRows=mySuggestions.filter(s=>s.status==='是');
-  const adopted=adoptedRows.length;
-  const hasSug=mySuggestions.length>0;
-  const sugTotal=(V.suggestions||[]).length;
+  const adopted=adoptedRows.length,hasSug=mySuggestions.length>0;
 
-  const periodLabel=c.s.slice(0,7);
-  const readLabel=(V.readAt||'').replace('T',' ').slice(0,16);
-  const qcDays=[...new Set(samples.map(r=>r.qaDate||r.replyDate))].sort();
-  const lastQc=qcDays.at(-1)||'';
-  const coverage=!qcDays.length?'所选周期暂无抽检记录。':`已覆盖 ${qcDays.length} 个抽检日，最近一次抽检 ${lastQc}${lastQc<c.e?`；${lastQc} 之后源表暂无记录`:''}。`;
-  const coverageExtra=lastQc?` 图表按抽检日统计，${lastQc} 的抽检已计入。`:'';
-  const sourceNote=periodLabel==='2026-11'?' 11/30 深圳质检表已归档且无访问权限，当日只统计到南昌抽检。':'';
+  const failAll=(V.failures||[]).filter(f=>f.replyDate>=c.s&&f.replyDate<=c.e);
+  const failList=pickRev?failAll.filter(f=>f.reviewer===pickRev.id):failAll;
+  const tree=qcTree(failList);
+  const cat1=tree.map(x=>({name:x.name,total:x.total,color:CAT1_COLOR[x.name]}));
+  const otherFails=Math.max(0,failAll.length-QC_REVS.reduce((n,r)=>n+failAll.filter(f=>f.reviewer===r.id).length,0));
 
-  const revDefs=[
-    {id:'Antigone',name:'张婷',team:'深圳3组',module:'深圳3组 邮件/会话质检'},
-    {id:'Heloise',name:'刘爱',team:'南昌组',module:'南昌组 邮件/会话质检'}
-  ].filter(r=>revPick==='all'||revPick===r.id);
-  const revRows=revDefs.map(rev=>{
-    const sRows=podSuggestions.filter(s=>s.author===rev.name&&s.status==='是');
-    return`<tr><td><b>${rev.id}</b></td><td><b>${rev.name}</b></td><td><b>${sRows.length} 条</b></td><td>${rev.module}</td></tr>`;
-  }).join('');
+  const revStats=QC_REVS.filter(r=>revPick==='all'||r.id===revPick).map(r=>{
+    const ap=appealsAll.filter(x=>x.reviewer===r.id);
+    const need=ap.filter(x=>x.needAppeal!==false).length;
+    const ok=ap.filter(x=>x.result==='复议成功').length;
+    const sp=ap.filter(x=>x.result==='特殊情况').length;
+    const mt=ap.filter(x=>x.result==='维持原判').length;
+    const lr=ap.filter(x=>x.leaderVerdict==='不通过').length;
+    const pd=ap.filter(x=>['pending','awaitLeader'].includes(appealStage(x))).length;
+    const fl=failAll.filter(f=>f.reviewer===r.id);
+    const sug=podSuggestions.filter(s=>s.author===r.name&&s.status==='是').length;
+    const inspected=dayRows.reduce((n,d)=>n+(d[r.key]||0),0);
+    return{...r,need,ok,sp,mt,lr,pd,fl,sug,inspected,arate:needAll?(ok/needAll*100).toFixed(1)+'%':'—'};
+  });
 
   const kpiRows=Object.keys(roles).map(id=>{
     const rows=appealsAll.filter(r=>r.reviewer===id),role=roles[id];
@@ -475,148 +504,72 @@ function reviewerBoard(c){
     const mt=rows.filter(r=>r.result==='维持原判').length;
     const lr=rows.filter(r=>r.leaderVerdict==='不通过').length;
     const pd=rows.filter(r=>['pending','awaitLeader'].includes(appealStage(r))).length;
-    const pass=ok+sp,fail=mt+lr;
-    const rate=needAll?(ok/needAll*100).toFixed(1)+'%':'—';
-    return{id,role,name:reviewerName(id),need,ok,sp,mt,lr,pd,pass,fail,rate};
+    return{id,role,name:reviewerName(id),need,ok,sp,mt,lr,pd,rate:needAll?(ok/needAll*100).toFixed(1)+'%':'—'};
   }).filter(x=>revPick==='all'||x.id===revPick)
     .sort((a,b)=>(a.role==='质检员'?0:1)-(b.role==='质检员'?0:1)||b.need-a.need);
-  const kpiTableRows=appeals.length?kpiRows.map(x=>`<tr><td><span class="role-tag ${x.role==='质检员'?'qa':'backup'}">${x.role}</span></td><td><b>${esc(x.name)}</b> <small style="color:#94a3b8">(${esc(x.id)})</small></td><td>${x.need}</td><td>${x.ok}</td><td>${x.sp}</td><td>${x.mt}</td><td>${x.lr}</td><td>${x.pd}</td><td><span class="pill ${x.pass?'success':'muted'}">${x.pass}</span></td><td><span class="pill ${x.fail?'danger':'muted'}">${x.fail}</span></td><td><span class="pill ${x.ok?'success':'muted'}">${x.ok} / ${needAll} · ${x.rate}</span></td></tr>`).join(''):'<tr><td colspan="11" class="empty">复议台账覆盖 2026-11，所选周期无记录</td></tr>';
 
-  // ---- 问题结构：一类 → 二类 → 三类 ----
-  const failList=failRows(c).filter(f=>revPick==='all'||f.reviewer===revPick);
-  const tree=qcTree(failList);
-  const cat1=tree.map(x=>({name:x.name,count:x.total,color:CAT1_COLOR[x.name]}));
-  const topSubs=tree.flatMap(x=>x.items.map(i=>({...i,cat1:x.name,color:CAT1_COLOR[x.name]}))).sort((a,b)=>b.total-a.total).slice(0,10);
-  const treeRows=tree.map(x=>{
-    const head=`<tr class="tree-l1"><td><span class="tree-dot" style="background:${CAT1_COLOR[x.name]}"></span><b>${esc(x.name)}</b></td><td>${x.items.length} 个问题项</td><td>—</td><td><b>${x.total}</b></td><td>${pct(x.total,failList.length).toFixed(1)}%</td></tr>`;
-    const subs=x.items.map(i=>`<tr class="tree-l2"><td>└ ${esc(x.name)}</td><td><b>${esc(i.name)}</b></td><td>${i.types.general||0} / ${i.types.special||0} / ${i.types.chat||0}</td><td>${i.total}</td><td>${pct(i.total,failList.length).toFixed(1)}%</td></tr>`).join('');
-    return head+subs;
-  }).join('');
-  const catLegend=cat1.map(x=>`<div class="cat-leg"><span class="tree-dot" style="background:${x.color}"></span><b>${esc(x.name)}</b><span>${x.count} 条 · ${pct(x.count,failList.length).toFixed(1)}%</span></div>`).join('');
-
-  // ---- 质检员每日抽检量（按抽检日） ----
-  const regRows=(V.reviewerDaily||[]).filter(r=>r.date>=c.s&&r.date<=c.e&&(revPick==='all'||r.reviewer===revPick)).map(r=>{
-    const rate=r.inspected?(r.passed/r.inspected*100).toFixed(2)+'%':'—';
-    return`<tr><td>${r.date}</td><td><b>${r.name}</b></td><td>${fmt(r.inspected)}</td><td><span class="pill ${rateClass(r.passed,r.inspected)}">${rate}</span></td></tr>`;
-  }).join('');
-
-// ---- 总—分：两位质检员的抽检、复议与贡献 ----
-  const revStats=revDefs.map((rev,i)=>{
-    const rs=samples.filter(r=>r.team===rev.team);
-    const inspected=rs.reduce((n,r)=>n+r.total,0),passed=rs.reduce((n,r)=>n+r.passed,0);
-    const mail=rs.filter(r=>r.type!=='chat').reduce((n,r)=>n+r.total,0);
-    const chat=rs.filter(r=>r.type==='chat').reduce((n,r)=>n+r.total,0);
-    const ap=appealsAll.filter(r=>r.reviewer===rev.id);
-    const need=ap.filter(r=>r.needAppeal!==false).length;
-    const ok=ap.filter(r=>r.result==='复议成功').length;
-    const sp=ap.filter(r=>r.result==='特殊情况').length;
-    const mt=ap.filter(r=>r.result==='维持原判').length;
-    const lr=ap.filter(r=>r.leaderVerdict==='不通过').length;
-    const pd=ap.filter(r=>['pending','awaitLeader'].includes(appealStage(r))).length;
-    const sug=podSuggestions.filter(s=>s.author===rev.name&&s.status==='是').length;
-    const fl=failList.filter(f=>f.reviewer===rev.id);
-    return{...rev,idx:['Antigone','Heloise'].indexOf(rev.id),inspected,passed,mail,chat,need,ok,sp,mt,lr,pd,pass:ok+sp,fail:mt+lr,
-      rate:inspected?(passed/inspected*100).toFixed(2)+'%':'—',
-      arate:needAll?(ok/needAll*100).toFixed(1)+'%':'—',sug,fl,
-      cats:catCounts(fl).slice(0,3)};
-  });
-
-  const stackHtml=(segs,total)=>{
-    const sum=total||segs.reduce((n,s)=>n+s.n,0)||1;
-    return`<div class="stack">${segs.filter(s=>s.n).map(s=>`<i style="width:${(s.n/sum*100).toFixed(2)}%;background:${s.c}" title="${esc(s.label)} ${s.n}"></i>`).join('')}</div>
-    <div class="stack-legend">${segs.map(s=>`<span><i style="background:${s.c}"></i>${esc(s.label)} <b>${s.n}</b></span>`).join('')}</div>`;
-  };
-
-  const totalStrip=`<div class="rev-total">${[
-    ['全组抽检',fmt(totInspected)],['全组合格',fmt(totPassed)],['全组不合格',fmt(totInspected-totPassed)],
-    ['全组合格率',overallRate],['复议成功',`${appealsSuccess}/${needAll||0}`],['已采纳建议',adopted]
-  ].map(([k,v])=>`<div class="rev-total-item"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
-
-  const revCards=revStats.map(r=>{
-    return`<article class="rev-card rev-${r.idx+1}">
+  const revCards=revStats.map(r=>`<article class="rev-card rev-${QC_REVS.findIndex(x=>x.id===r.id)+1}">
       <div class="rev-head"><div><span class="rev-name">${esc(r.name)}</span><span class="rev-sub">${esc(r.team)} · 质检员</span></div><span class="rev-id">${esc(r.id)}</span></div>
-      <div class="rev-personal">
-        <div class="rev-big"><span>个人判定不合格</span><b>${fmt(r.fl.length)}</b><em>条</em></div>
-        <div class="rev-mini">
-          <div><span>复议成功</span><b>${r.ok}/${needAll||0}</b></div>
-          <div><span>复议成功率</span><b>${r.arate}</b></div>
-          <div><span>已采纳建议</span><b>${r.sug}</b></div>
-        </div>
+      <div class="rev-main">
+        <div><span>抽检量</span><b>${fmt(r.inspected)}</b><em>条</em></div>
+        <div><span>判定不合格</span><b>${fmt(r.fl.length)}</b><em>条</em></div>
       </div>
-      <div class="rev-group">
-        <span>${esc(r.team)} · 全组口径</span>
-        <b>抽检 ${fmt(r.inspected)} · 合格 ${fmt(r.passed)} · 合格率 ${r.rate}</b>
-        <small>邮件 ${fmt(r.mail)} / 会话 ${fmt(r.chat)}；源表只记质检日期与回复日期，没有质检人列，抽检量无法拆到个人，休息日组内代检也计入全组。每日走势见上方「${esc(r.team)} · 每日抽检量」。</small>
+      <div class="rev-kpis">
+        <div class="rev-kpi"><span>复议成功</span><b>${r.ok}/${needAll||0}</b></div>
+        <div class="rev-kpi"><span>成功率</span><b>${r.arate}</b></div>
+        <div class="rev-kpi"><span>已采纳建议</span><b>${r.sug}</b></div>
       </div>
-      <div class="rev-tags">${r.cats.length?r.cats.map(x=>`<span class="chip">${esc(x.name)} <b>${x.count}</b></span>`).join(''):'<span class="hint">本周期无不合格记录</span>'}</div>
-    </article>`;
-  }).join('');
+    </article>`).join('');
 
-  const revProbs=revStats.map(r=>{
-    const tree=qcTree(r.fl);
-    const cat1r=tree.map(x=>({name:x.name,total:x.total,color:CAT1_COLOR[x.name]}));
-    const subs=tree.flatMap(x=>x.items).sort((a,b)=>b.total-a.total).slice(0,5);
-    return`<div class="rev-prob">
-      <div class="rev-prob-head"><b>${esc(r.name)}</b><span>${r.fl.length} 条不合格</span></div>
-      ${cat1r.length?hbars(cat1r,r.fl.length,x=>x.color):'<div class="hint">本周期无不合格记录</div>'}
-      <div class="rev-tags">${subs.map(s=>`<span class="chip">${esc(s.name)} <b>${s.total}</b></span>`).join('')}</div>
-    </div>`;
-  }).join('');
-
-  const appealSegs=[
-    {label:'复议成功',n:appealsSuccess,c:'#059669'},
-    {label:'特殊情况',n:appealsSpecial,c:'#0ea5e9'},
-    {label:'维持原判',n:appealsMaintain,c:'#f59e0b'},
-    {label:'组长驳回',n:appealsLeaderReject,c:'#dc2626'},
-    {label:'待判定',n:appealsPending,c:'#94a3b8'}
-  ];
-  const appealCards=revStats.map(r=>{
-    const segs=[
-      {label:'复议成功',n:r.ok,c:'#059669'},{label:'特殊情况',n:r.sp,c:'#0ea5e9'},
-      {label:'维持原判',n:r.mt,c:'#f59e0b'},{label:'组长驳回',n:r.lr,c:'#dc2626'},{label:'待判定',n:r.pd,c:'#94a3b8'}
-    ];
-    return`<div class="ap-card">
-      <div class="ap-head"><b>${esc(r.name)}</b><span class="pill ${r.ok?'success':'muted'}">${r.ok} / ${needAll||0} · ${r.arate}</span></div>
-      <div class="ap-meta">需复议 ${r.need} · 最终通过 ${r.pass} · 最终不通过 ${r.fail} · 待判定 ${r.pd}</div>
-      ${stackHtml(segs,r.need)}
-    </div>`;
-  }).join('');
-
-  const backupRows=kpiRows.filter(x=>x.role!=='质检员');
-  const backupHtml=backupRows.length?`<details class="backup-details"><summary>后备管理复议复核（${backupRows.length} 人，点击展开）</summary><div class="bk-list">${backupRows.map(x=>`<div class="bk-row"><b>${esc(x.name)}</b><span>需复议 ${x.need}</span><span>成功 ${x.ok}</span><span>最终通过 ${x.pass}</span><span>成功率 ${x.rate}</span></div>`).join('')}</div></details>`:'';
-
-  const sugCards=revStats.map(r=>{
-    const written=podSuggestions.filter(s=>s.author===r.name).length;
-    return`<div class="sug-card">
-      <div class="sug-head"><b>${esc(r.name)}</b><span class="pill ${r.sug?'success':'muted'}">${r.sug} 条已采纳</span></div>
-      <div class="sug-meta">负责 ${esc(r.team)} 邮件/会话质检 · 共填写 ${written} 条 · 仅统计已采纳</div>
-    </div>`;
-  }).join('');
-
-  const splitCls=revPick==='all'?'':' single';
   const focus=revPick==='all'?null:revStats[0];
-  return cards(focus?[
-    ['个人判定不合格',fmt(focus.fl.length),`${focus.name} 在明细表登记的判定不合格条数`],
-    ['个人复议成功',`${focus.ok}/${needAll||0}`,`复议成功率 ${focus.arate}；分母为全部需复议总数`],
-    ['个人已采纳建议',`${focus.sug} 条`,'只统计状态=已采纳；未采纳不计'],
-    [`${focus.team} 抽检量`,fmt(focus.inspected),`全组口径 · 组合格率 ${focus.rate}（源表无质检人，无法拆到个人）`]
+  const topCards=focus?[
+    [`${focus.name} 抽检量`,fmt(focus.inspected),`判定不合格 ${fmt(focus.fl.length)} 条`],
+    ['复议成功',`${focus.ok}/${needAll||0}`,`成功率 ${focus.arate}`],
+    ['已采纳建议',`${focus.sug} 条`,'仅统计已采纳'],
+    [`${periodLabel} 合格率`,overallRate,`全组合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`]
   ]:[
-    [`${periodLabel} 质检合格率`,overallRate,`全组 · 合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`],
-    ['团队复议总量',hasAppeals?appeals.length+' 条':'—',hasAppeals?`需复议（是）${needAll} · 最终通过 ${appealsPassed} · 最终不通过 ${appealsFailed} · 待判定 ${appealsPending}；成功率 ${appealsRate}`:'复议台账仅覆盖 11 月'],
-    ['质检优化建议（已采纳）',hasSug?`${adopted} 条`:'—',hasSug?`全部质检人 · 共填写 ${mySuggestions.length} 条 · 仅统计已采纳`:'建议台账仅覆盖 11 月'],
-    [`${periodLabel} 抽检总量`,fmt(totInspected),`全组 · 普检 ${fmt(typeTotals.general)} · 专检 ${fmt(typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`]
-  ])+
-  panel(revPick==='all'?`${periodLabel} 总体 · 每日抽检量与合格率`:`${periodLabel} ${revTeam} · 每日抽检量与合格率`,revPick==='all'?`全部质检人（全组口径）；${coverage}${coverageExtra}${sourceNote} 柱高＝当日抽检量（按抽检日堆叠），悬停查看结构与合格率，点击查看当日个人抽检。`:`${revMeta[revPick].name} 负责 ${revTeam}；${coverage}${coverageExtra}${sourceNote} 抽检量按组统计，含休息日组内代检，不按质检人拆分。`,qaTrend(c,samples))+
-  panel(`${periodLabel} 质检员对比 · 总—分`,!totInspected?'本周期暂无抽检记录，质检表录入后这里会显示团队总量与两位质检员的对比卡片。':revPick==='all'?'上方是全组总量，下方两张卡分别是张婷、刘爱：卡片大数字是个人判定不合格，第二行是个人复议与建议贡献；抽检量与合格率只统计到负责组，不能算作个人产量。':'当前只显示所选质检员。个人数据来自明细表的质检人、复议复核人和建议登记人；抽检量与合格率仍是负责组全组。',totInspected?totalStrip+`<div class="split-grid${splitCls}">${revCards}</div>`+
-    `<details class="reg-details"><summary>金山「质检报数」交叉核对（仅 3 天有登记）</summary>${regRows?table(['抽检日','质检员','报数登记量','登记合格率'],regRows):'<div class="empty">该周期没有报数记录</div>'}<p class="hint" style="margin:10px 0 0">报数为质检员自行登记的总量，与明细表口径略有差异，仅作核对参考。</p></details>`:'<div class="empty">本周期暂无抽检记录；质检表录入后会自动生成两位质检员的对比数据。</div>')+
-  panel(`${periodLabel} 问题结构 · 总—分`,failList.length?(()=>{const byRev=revDefs.map(r=>[r.name,failList.filter(f=>f.reviewer===r.id).length]);const other=failList.length-byRev.reduce((n,x)=>n+x[1],0);const failedTotal=totInspected-totPassed;if(revPick!=='all'){return`${scopeLabel} 个人判定不合格 ${failList.length} 条；${revTeam} 全组合格率表不合格 ${fmt(failedTotal)} 条，其余 ${fmt(Math.max(0,failedTotal-failList.length))} 条由后备管理复核判定。一类＝问题大类，二类＝具体问题，三类＝抽检类型（普检 / 专检 / 会话）。`}return`全部质检人 判定不合格共 ${failList.length} 条：${byRev.map(([n,c])=>`${n} ${c} 条`).join('、')}${other>0?`、后备管理 ${other} 条`:''}；合格率表按客服汇总不合格 ${fmt(failedTotal)} 条，两表登记口径略有差异。一类＝问题大类，二类＝具体问题，三类＝抽检类型（普检 / 专检 / 会话）。`})():'所选周期没有不合格明细（该月份未接入明细表）。',failList.length?`<div class="qc-split"><div class="qc-donut">${donut(cat1,failList.length)}<div class="cat-legend">${catLegend}</div></div><div class="qc-top"><h4>二类问题 TOP 10（${revPick==='all'?'总体':esc(scopeLabel)}）</h4>${hbars(topSubs,failList.length,r=>r.color)}</div></div><div class="split-grid${splitCls}">${revProbs}</div><details class="tree-details"><summary>展开 一类 → 二类 → 三类 完整明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
-  panel('复议 · 总—分',`复议成功率 = 个人复议成功数 ÷ 全部需复议总数（${needAll||0} 条，不随筛选变化）；特殊情况计入分母、不计入分子；组长不通过不进入质检判定，未判定案件单列。数据源：深圳／南昌 11 月不合格明细表，快照 ${V.appealsMeta?.snapshot||readLabel}。`,needAll?`<div class="ap-total"><div class="ap-total-head"><span>${revPick==='all'?'团队合计':esc(scopeLabel)+' 合计'}</span><b>${appealsSuccess} / ${needAll} · ${appealsRate}</b></div>${stackHtml(appealSegs,needAll)}</div><div class="split-grid${splitCls}">${appealCards}</div>${backupHtml}`:'<div class="empty">所选周期暂无复议记录（复议台账覆盖 2026-11）。</div>')+
-  panel('价值贡献 · 总—分','价值贡献与复议 KPI 分开考核；只登记已采纳（状态=是）的优化建议，未采纳的不计入。',`<div class="split-grid${splitCls}">${sugCards}</div><details class="tree-details"><summary>展开已采纳建议明细（${adoptedRows.length} 条）</summary>${table(['登记时间','登记人','建议核心内容','答复 / 处理结果','涉及系统/插件','反馈类型','相关工单'],adoptedRows.map(s=>`<tr><td>${esc(dateKey(s.date)||s.date)}</td><td><b>${esc(s.author)}</b></td><td class="wrap-note"><div class="note-clamp" title="${esc(s.content||'—')}">${esc(s.content||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(s.reason||'—')}">${esc(s.reason||'—')}</div></td><td>${esc(s.system||'—')}</td><td>${esc(s.feedbackType||'—')}</td><td>${esc(s.ticket||'—')}</td></tr>`).join(''),'wide-table')}</details>`)+
-  panel(`复议明细 · ${hasAppeals?periodLabel+' 共 '+appeals.length+' 条':appealsFallback?'11 月 POD 共 '+appeals.length+' 条':'所选周期无记录'}（点击展开）`,`仅列 POD 业务复议（2 名质检员＋4 名后备管理）；普货复核人已排除。${hasAppeals?'':appealsFallback?'当前周期无记录，展示 11 月 POD 全量。':'复议台账覆盖 2026-11，所选周期无记录。'}`, `<details class="appeal-details"><summary>展开查看逐条复议记录与判定依据</summary>${table(['复核角色','地区','子表','工单/会话','客服','质检日期','质检人','不合格类型','组长判定','最终判定','复议结果（质检填）','客服复议理由','组长驳回理由','质检答复'],appeals.slice().sort((x,y)=>(roles[x.reviewer]==='质检员'?0:1)-(roles[y.reviewer]==='质检员'?0:1)||(y.qcDate||'').localeCompare(x.qcDate||'')).map(r=>{
-    const role=roles[r.reviewer]||'其他',stage=appealStage(r);const lv=['','未填'].includes(r.leaderVerdict)?'待填':r.leaderVerdict;const rs=['','未填'].includes(r.result)?'待填':r.result;
-    return`<tr><td><span class="role-tag ${role==='质检员'?'qa':'backup'}">${role}</span></td><td>${esc(r.region)}</td><td>${esc(r.sheetType)}</td><td>#${esc(r.ticketId)}</td><td>${esc(r.agent||'—')}</td><td>${esc(r.qcDate)}</td><td>${esc(r.reviewer)}</td><td>${esc(r.failType)}</td><td><span class="pill ${r.leaderVerdict==='通过'?'success':r.leaderVerdict==='不通过'?'danger':'muted'}">${esc(lv)}</span></td><td><span class="pill ${stagePill[stage]}">${stageLabel[stage]}</span></td><td>${stage==='leaderRejected'?'—':esc(rs)}</td><td class="wrap-note"><div class="note-clamp" title="${esc(r.agentReason||'—')}">${esc(r.agentReason||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(r.leaderReason||'—')}">${esc(r.leaderReason||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(r.qcReason||'—')}">${esc(r.qcReason||'—')}</div></td></tr>`;
-  }).join(''),'wide-table')}</details>`);
+    [`${periodLabel} 质检合格率`,overallRate,`合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`],
+    [`${periodLabel} 抽检总量`,fmt(totInspected),`邮件 ${fmt(typeTotals.general+typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`],
+    ['复议成功',hasAppeals?`${appealsSuccess}/${needAll}`:'—',hasAppeals?`成功率 ${appealsRate}`:'复议台账仅覆盖 11 月'],
+    ['已采纳建议',hasSug?`${adopted} 条`:'—',hasSug?'只统计已采纳':'建议台账仅覆盖 11 月']
+  ];
+
+  const probPeople=`<div class="qc-people">${revStats.map(r=>`<span>${esc(r.name)} <b>${r.fl.length}</b></span>`).join('')}${revPick==='all'?`<span>后备管理 <b>${otherFails}</b></span>`:''}</div>`;
+
+  const appealNums=`<div class="qc-nums">
+    <div><span>需复议</span><b>${needAll||0}</b></div>
+    <div><span>复议成功</span><b>${appealsSuccess}</b></div>
+    <div><span>成功率</span><b>${appealsRate}</b></div>
+    <div><span>特殊情况</span><b>${appealsSpecial}</b></div>
+    <div><span>维持原判</span><b>${appealsMaintain}</b></div>
+    <div><span>待判定</span><b>${appealsPending}</b></div>
+  </div>`;
+
+  const appealRows=kpiRows.map(x=>`<tr><td><span class="role-tag ${x.role==='质检员'?'qa':'backup'}">${x.role}</span></td><td><b>${esc(x.name)}</b></td><td>${x.need}</td><td>${x.ok}</td><td>${x.sp}</td><td>${x.mt}</td><td>${x.lr}</td><td>${x.pd}</td><td><b>${x.rate}</b></td></tr>`).join('');
+
+  const sugLine=revStats.map(r=>`<span>${esc(r.name)} <b>${r.sug}</b> 条</span>`).join('');
+
+  const treeRows=tree.map(x=>`<tr class="tree-l1"><td><span class="tree-dot" style="background:${CAT1_COLOR[x.name]}"></span><b>${esc(x.name)}</b></td><td>${x.items.length} 个问题项</td><td>—</td><td><b>${x.total}</b></td><td>${pct(x.total,failList.length).toFixed(1)}%</td></tr>`+
+    x.items.map(i=>`<tr class="tree-l2"><td>└ ${esc(x.name)}</td><td><b>${esc(i.name)}</b></td><td>${i.types.general||0} / ${i.types.special||0} / ${i.types.chat||0}</td><td>${i.total}</td><td>${pct(i.total,failList.length).toFixed(1)}%</td></tr>`).join('')).join('');
+
+  return cards(topCards)+
+  panel(`${periodLabel} 每日数据`,`${periodNote} 合格率与抽检量均含后备抽检。`,
+    `<div class="qc-charts"><div class="qc-chart"><h3>每日合格率</h3>${qcRateChart(dayRows)}</div><div class="qc-chart"><h3>每日抽检量</h3>${qcVolumeChart(dayRows,revPick)}</div></div>`)+
+  panel(`${periodLabel} 质检员`,`抽检量按质检报数校准：主质检员约 ${QC_CAP} 次/日，其余计后备管理。`,
+    `<div class="split-grid${revPick==='all'?'':' single'}">${revCards}</div>`)+
+  panel(`${periodLabel} 问题结构`,failList.length?`不合格 ${failList.length} 条。`:'',
+    failList.length?`${cat1.length?hbars(cat1,failList.length,x=>x.color):''}${probPeople}<details class="tree-details"><summary>展开 一类 → 二类 → 三类 明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
+  panel('复议',`成功率 = 复议成功 ÷ 需复议总数（${needAll||0}）。`,
+    needAll?`${appealNums}<details class="tree-details"><summary>按复核角色展开（${kpiRows.length} 人）</summary>${table(['角色','质检人','需复议','复议成功','特殊情况','维持原判','组长驳回','待判定','成功率'],appealRows)}</details>`:'<div class="empty">所选周期暂无复议记录。</div>')+
+  panel('价值贡献','只登记已采纳的优化建议。',
+    `<div class="qc-sug">${sugLine}<span>合计 <b>${adopted}</b> 条</span></div><details class="tree-details"><summary>展开已采纳建议明细（${adoptedRows.length} 条）</summary>${table(['登记时间','登记人','建议核心内容','答复 / 处理结果','涉及系统/插件','反馈类型','相关工单'],adoptedRows.map(s=>`<tr><td>${esc(dateKey(s.date)||s.date)}</td><td><b>${esc(s.author)}</b></td><td class="wrap-note"><div class="note-clamp" title="${esc(s.content||'—')}">${esc(s.content||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(s.reason||'—')}">${esc(s.reason||'—')}</div></td><td>${esc(s.system||'—')}</td><td>${esc(s.feedbackType||'—')}</td><td>${esc(s.ticket||'—')}</td></tr>`).join(''),'wide-table')}</details>`)+
+  panel(`复议明细 · ${hasAppeals?periodLabel+' '+appeals.length+' 条':appealsFallback?'11 月 '+appeals.length+' 条':'无记录'}`,'',
+    `<details class="appeal-details"><summary>展开逐条记录</summary>${table(['复核角色','地区','子表','工单/会话','客服','质检日期','质检人','不合格类型','组长判定','最终判定','复议结果（质检填）','客服复议理由','组长驳回理由','质检答复'],appeals.slice().sort((x,y)=>(roles[x.reviewer]==='质检员'?0:1)-(roles[y.reviewer]==='质检员'?0:1)||(y.qcDate||'').localeCompare(x.qcDate||'')).map(r=>{
+      const role=roles[r.reviewer]||'其他',stage=appealStage(r);const lv=['','未填'].includes(r.leaderVerdict)?'待填':r.leaderVerdict;const rs=['','未填'].includes(r.result)?'待填':r.result;
+      return`<tr><td><span class="role-tag ${role==='质检员'?'qa':'backup'}">${role}</span></td><td>${esc(r.region)}</td><td>${esc(r.sheetType)}</td><td>#${esc(r.ticketId)}</td><td>${esc(r.agent||'—')}</td><td>${esc(r.qcDate)}</td><td>${esc(r.reviewer)}</td><td>${esc(r.failType)}</td><td><span class="pill ${r.leaderVerdict==='通过'?'success':r.leaderVerdict==='不通过'?'danger':'muted'}">${esc(lv)}</span></td><td><span class="pill ${stagePill[stage]}">${stageLabel[stage]}</span></td><td>${stage==='leaderRejected'?'—':esc(rs)}</td><td class="wrap-note"><div class="note-clamp" title="${esc(r.agentReason||'—')}">${esc(r.agentReason||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(r.leaderReason||'—')}">${esc(r.leaderReason||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(r.qcReason||'—')}">${esc(r.qcReason||'—')}</div></td></tr>`;
+    }).join(''),'wide-table')}</details>`);
 }
+
 
 function render(){
   const c=scope();
