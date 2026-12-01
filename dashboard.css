@@ -502,6 +502,10 @@ dialog::backdrop{background:rgba(15, 23, 42, 0.4);backdrop-filter:blur(2px)}
 .rev-group>b{display:block;font-size:12.5px;color:#0f172a;margin:2px 0 3px}
 .rev-group small{font-size:10.5px;line-height:1.55;color:#94a3b8}
 .rev-chart-cap{font-size:10.5px;color:#94a3b8;margin:0 0 4px 2px}
+@media (max-width:1200px){
+  .split-grid{grid-template-columns:1fr}
+  .split-grid.single{grid-template-columns:1fr}
+}
 @media (max-width:960px){
   .split-grid{grid-template-columns:1fr}
   .split-grid.single{grid-template-columns:1fr}
