@@ -435,6 +435,7 @@ dialog::backdrop{background:rgba(15, 23, 42, 0.4);backdrop-filter:blur(2px)}
 
 /* ---- QC 总—分 ---- */
 .split-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}
+.split-grid.single{grid-template-columns:minmax(0,680px)}
 .rev-total{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .rev-total-item{display:flex;flex-direction:column;gap:2px}
 .rev-total-item span{font-size:11px;color:#94a3b8}
@@ -503,6 +504,7 @@ dialog::backdrop{background:rgba(15, 23, 42, 0.4);backdrop-filter:blur(2px)}
 .rev-chart-cap{font-size:10.5px;color:#94a3b8;margin:0 0 4px 2px}
 @media (max-width:960px){
   .split-grid{grid-template-columns:1fr}
+  .split-grid.single{grid-template-columns:1fr}
   .rev-total{grid-template-columns:repeat(3,1fr)}
   .bk-list{grid-template-columns:1fr}
   .rev-rate{font-size:28px}
