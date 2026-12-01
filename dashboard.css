@@ -432,3 +432,64 @@ dialog::backdrop{background:rgba(15, 23, 42, 0.4);backdrop-filter:blur(2px)}
   .cards{grid-template-columns:repeat(2,1fr)}
   .insight-grid{grid-template-columns:1fr}
 }
+
+/* ---- QC 总—分 ---- */
+.split-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}
+.rev-total{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.rev-total-item{display:flex;flex-direction:column;gap:2px}
+.rev-total-item span{font-size:11px;color:#94a3b8}
+.rev-total-item b{font-size:18px;color:#0f172a;letter-spacing:-.01em}
+.rev-card{position:relative;border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#fff;box-shadow:var(--shadow-sm)}
+.rev-1{border-top:3px solid #4361ee}
+.rev-2{border-top:3px solid #06b6d4}
+.rev-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.rev-name{font-size:16px;font-weight:700;color:#0f172a;margin-right:8px}
+.rev-sub{font-size:11.5px;color:#94a3b8}
+.rev-id{font-size:11px;color:#cbd5e1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.rev-rate{font-size:32px;font-weight:800;letter-spacing:-.02em;margin:6px 0 2px;line-height:1.1}
+.rev-rate.success{color:#059669}
+.rev-rate.danger{color:#dc2626}
+.rev-rate.muted{color:#94a3b8}
+.rev-meta{font-size:12px;color:#64748b}
+.rev-meta b{color:#0f172a}
+.rev-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 10px}
+.rev-kpi{background:#f8fafc;border:1px solid #f1f5f9;border-radius:10px;padding:8px 10px}
+.rev-kpi span{display:block;font-size:10.5px;color:#94a3b8;margin-bottom:2px}
+.rev-kpi b{font-size:15px;color:#0f172a}
+.rev-chart{position:relative;background:#fbfdff;border:1px solid #f1f5f9;border-radius:10px;padding:8px 8px 2px}
+.spark{width:100%;height:auto;display:block}
+.rev-chart .chart-tooltip{right:8px;top:8px;font-size:11px;padding:8px 10px}
+.rev-foot{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:#64748b;margin-top:10px}
+.rev-foot b{color:#0f172a}
+.rev-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.rev-prob{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.rev-prob-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.rev-prob-head b{font-size:14px;color:#0f172a}
+.rev-prob-head span{font-size:11.5px;color:#94a3b8}
+.stack{display:flex;height:14px;border-radius:999px;overflow:hidden;background:#eef2f7}
+.stack i{display:block;height:100%}
+.stack-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:#475569;margin-top:8px}
+.stack-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+.stack-legend b{color:#0f172a}
+.ap-total{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.ap-total-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font-size:12.5px;color:#475569}
+.ap-total-head b{font-size:17px;color:#0f172a}
+.ap-card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.ap-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.ap-head b{font-size:14px;color:#0f172a}
+.ap-meta{font-size:11.5px;color:#64748b;margin-bottom:10px}
+.backup-details{margin-top:14px}
+.backup-details summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#4361ee}
+.bk-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.bk-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-size:11.5px;color:#64748b;background:#f8fafc;border:1px solid #f1f5f9;border-radius:8px;padding:8px 10px}
+.bk-row b{color:#0f172a;font-size:12.5px}
+.sug-card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.sug-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sug-head b{font-size:14px;color:#0f172a}
+.sug-meta{font-size:11.5px;color:#64748b;margin-top:6px}
+@media (max-width:960px){
+  .split-grid{grid-template-columns:1fr}
+  .rev-total{grid-template-columns:repeat(3,1fr)}
+  .bk-list{grid-template-columns:1fr}
+  .rev-rate{font-size:28px}
+}
