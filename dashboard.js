@@ -129,6 +129,92 @@ const subTips={
   '操作错误':'操作前二次核对订单号、金额与历史处理记录，再执行退款或改址。'
 };
 
+// ---- QC taxonomy: 一类（问题大类）→ 二类（具体问题）→ 三类（抽检类型） ----
+const CAT1_MAP={
+  '回应类问题':'回应质量','事实错误':'回应质量','意图误判':'回应质量','未解决客户问题':'回应质量',
+  '操作类问题':'操作与流程','未替换邮箱':'操作与流程','发错模板':'操作与流程','流程错误':'操作与流程',
+  '未登记/登记错误/重复登记':'操作与流程','备注/标签问题':'操作与流程',
+  '语气/措辞不当':'服务与态度',
+  '其他':'其他','其他/个人原因':'其他','信息缺失':'其他'
+};
+const CAT1_ORDER=['回应质量','操作与流程','服务与态度','其他'];
+const CAT1_COLOR={'回应质量':'#4361ee','操作与流程':'#06b6d4','服务与态度':'#f59e0b','其他':'#94a3b8'};
+
+function qcTree(list){
+  const m=new Map();
+  list.forEach(f=>{
+    const k1=CAT1_MAP[f.category]||'其他',k2=f.sub||f.category||'未分类',k3=f.type;
+    if(!m.has(k1))m.set(k1,{name:k1,total:0,items:new Map()});
+    const n=m.get(k1);n.total++;
+    if(!n.items.has(k2))n.items.set(k2,{name:k2,total:0,types:{general:0,special:0,chat:0}});
+    const it=n.items.get(k2);it.total++;it.types[k3]=(it.types[k3]||0)+1;
+  });
+  return CAT1_ORDER.filter(k=>m.has(k)).map(k=>{const n=m.get(k);n.items=[...n.items.values()].sort((a,b)=>b.total-a.total);return n;});
+}
+
+function donut(items,total){
+  const R=52,C=2*Math.PI*R;let acc=0;
+  return`<svg class="donut" viewBox="0 0 140 140" role="img" aria-label="问题大类占比">${items.map(x=>{
+    const len=x.count/total*C,seg=`<circle cx="70" cy="70" r="${R}" fill="none" stroke="${x.color}" stroke-width="21" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-acc}" transform="rotate(-90 70 70)"><title>${esc(x.name)}：${x.count} 条（${(x.count/total*100).toFixed(1)}%）</title></circle>`;
+    acc+=len;return seg;
+  }).join('')}<text x="70" y="67" text-anchor="middle" font-size="23" font-weight="700" fill="#0f172a">${total}</text><text x="70" y="85" text-anchor="middle" font-size="11" fill="#94a3b8">不合格条数</text></svg>`;
+}
+
+function hbars(rows,total,colorOf){
+  const max=Math.max(1,...rows.map(r=>r.total));
+  return`<div class="hbars">${rows.map(r=>`<div class="hbar" title="${esc(r.name)} ${r.total} 条"><div class="hbar-name">${esc(r.name)}</div><div class="hbar-track"><div class="hbar-fill" style="width:${Math.max(3,r.total/max*100)}%;background:${colorOf(r)}"></div></div><div class="hbar-val"><b>${r.total}</b> <span>${(r.total/total*100).toFixed(1)}%</span></div></div>`).join('')}</div>`;
+}
+
+function gridLines(max){
+  const steps=4;
+  return Array.from({length:steps+1},(_,i)=>{
+    const v=max*i/steps,y=190-(v/max)*160;
+    return`<line x1="50" y1="${y.toFixed(1)}" x2="850" y2="${y.toFixed(1)}" stroke="#eef2f7" stroke-width="1"/><text x="44" y="${(y+3).toFixed(1)}" text-anchor="end" font-size="10" fill="#94a3b8">${Math.round(v)}</text>`;
+  }).join('');
+}
+
+function dayList(s,e){
+  const out=[];
+  for(let t=new Date(s+'T00:00:00'),end=new Date(e+'T00:00:00');t<=end;t.setDate(t.getDate()+1)){
+    out.push(`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`);
+  }
+  return out;
+}
+
+// 质检员每日抽检量（按抽检日；邮件＝普检+专检，会话＝会话普检）
+function revTrend(c,rows,revPick){
+  const revs=[
+    {id:'Antigone',name:'张婷',team:'深圳3组',mail:'#4361ee',chat:'#8b5cf6'},
+    {id:'Heloise',name:'刘爱',team:'南昌组',mail:'#06b6d4',chat:'#f59e0b'}
+  ].filter(r=>!revPick||revPick==='all'||revPick===r.id);
+  const days=dayList(c.s,c.e);
+  const agg=new Map();
+  rows.forEach(r=>{
+    const d=r.qaDate||r.replyDate,rev=revs.find(x=>x.team===r.team);
+    if(!rev||!days.includes(d))return;
+    const key=d+'|'+rev.id;
+    const cur=agg.get(key)||{d,rev,mail:0,chat:0,passed:0,total:0,mailSeen:false,chatSeen:false};
+    if(r.type==='chat'){cur.chat+=r.total;cur.chatSeen=true}else{cur.mail+=r.total;cur.mailSeen=true}
+    cur.total+=r.total;cur.passed+=r.passed;
+    agg.set(key,cur);
+  });
+  const max=Math.max(1,...[...agg.values()].map(x=>x.total));
+  const slot=800/days.length,barW=Math.max(3,slot/revs.length-4);
+  const legend=revs.map(r=>`<span><i style="background:${r.mail}"></i>${r.name}·邮件</span><span><i style="background:${r.chat}"></i>${r.name}·会话</span>`).join('');
+  const bars=days.map((day,i)=>{
+    const x0=50+i*slot;
+    const g=revs.map((rev,j)=>{
+      const a=agg.get(day+'|'+rev.id),x=x0+j*(barW+4);
+      if(!a||!a.total)return`<rect x="${x}" y="188" width="${barW}" height="2" fill="#e2e8f0" rx="1"/>`;
+      const hm=a.mail/max*160,hc=a.chat/max*160,rate=(a.passed/a.total*100).toFixed(2);
+      const tip=`${day} ${rev.name}\n邮件抽检：${a.mailSeen?a.mail:'—'}\n会话抽检：${a.chatSeen?a.chat:'—'}\n当日合计：${a.total}\n合格率：${rate}%`;
+      return`<g class="qc-bar" data-tip="${esc(tip)}"><title>${esc(tip)}</title>${hc?`<rect x="${x}" y="${190-hc}" width="${barW}" height="${hc}" fill="${rev.chat}" rx="1"/>`:''}${hm?`<rect x="${x}" y="${190-hm}" width="${barW}" height="${hm}" fill="${rev.mail}" rx="1"/>`:''}<rect x="${x}" y="10" width="${barW}" height="185" fill="transparent"/></g>`;
+    }).join('');
+    return`<g class="day-bar">${g}${i%Math.max(1,Math.ceil(days.length/12))===0?`<text x="${x0}" y="215" font-size="11" fill="#64748b" font-weight="500">${day.slice(5)}</text>`:''}</g>`;
+  }).join('');
+  return`<div class="legend">${legend}<span>柱高 = 当日抽检量；悬停查看邮件／会话拆分与合格率</span></div><svg class="trend" viewBox="0 0 900 240" role="img" aria-label="质检员每日抽检量">${gridLines(max)}${bars}</svg><div class="chart-tooltip" hidden></div>`;
+}
+
 const rateClass=(passed,total)=>!total?'muted':passed/total>=0.95?'success':'danger';
 const reviewerName=id=>({Antigone:'张婷',Heloise:'刘爱'}[id]||roster.get(String(id).toLowerCase())?.name||id);
 
@@ -178,29 +264,27 @@ function trend(days,list){
   return `<div class="legend">${labels.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${n}</span>`).join('')}<span>三渠道堆叠 = 每日总工作量；悬停查看数值，点击下钻</span></div><svg class="trend" viewBox="0 0 900 240" role="img" aria-label="每日三渠道工作量">${rows.map((r,i)=>{const width=800/Math.max(rows.length,1),x=50+i*width;let acc=0;const tip=`${r.day}\n回邮：${r.missing.includes('mail')?'—':r.mail}\nPayPal：${r.missing.includes('paypal')?'—':r.paypal}\nSalesmartly：${r.missing.includes('sales')?'—':r.sales}\n总工作量：${r.total??'—'}\n排班在岗：${r.staff}\n人均工作量：${r.avg?.toFixed(2)??'—'}`;return`<g class="day-bar" tabindex="0" data-day="${r.day}" data-tip="${esc(tip)}"><title>${esc(tip)}</title>${keys.map((key,j)=>{const h=r[key]/max*160,y=190-acc-h;acc+=h;return`<rect x="${x}" y="${y}" width="${Math.max(3,width-5)}" height="${h}" fill="${colors[j]}" rx="1"/>`}).join('')}<rect x="${x}" y="10" width="${width}" height="185" fill="transparent"/>${i%Math.max(1,Math.ceil(rows.length/12))===0?`<text x="${x}" y="215" font-size="11" fill="#64748b" font-weight="500">${r.day.slice(5)}</text>`:''}</g>`}).join('')}</svg><div class="chart-tooltip" hidden></div>`;
 }
 
-function qaTrend(c){
-  const days=[];
-  for(let t=new Date(c.s+'T00:00:00'),end=new Date(c.e+'T00:00:00');t<=end;t.setDate(t.getDate()+1)){
-    days.push({date:`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`});
-  }
-  const rows=days.map(d=>{
-    const day=iso(d.date),list=sampleRows({...c,s:day,e:day}),
+function qaTrend(c,rows){
+  const days=dayList(c.s,c.e),byDay=new Map(days.map(d=>[d,[]]));
+  rows.forEach(r=>{const d=r.qaDate||r.replyDate;if(byDay.has(d))byDay.get(d).push(r)});
+  const data=days.map(day=>{
+    const list=byDay.get(day),
       g=qaMetric(list.filter(r=>r.type==='general')),
       s=qaMetric(list.filter(r=>r.type==='special')),
       ch=qaMetric(list.filter(r=>r.type==='chat')),
       q=qaMetric(list);
     return{day,general:g.total,special:s.total,chat:ch.total,total:q.total,passed:q.passed,rate:q.rate};
   });
-  const max=Math.max(1,...rows.map(r=>r.total)),
+  const max=Math.max(1,...data.map(r=>r.total)),
     colors=['#4361ee','#06b6d4','#8b5cf6'],
     keys=['general','special','chat'],
     labels=['邮件普检','邮件专检','会话普检'];
-  return`<div class="legend">${labels.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${n}</span>`).join('')}<span>堆叠 = 当日抽检判定次数；悬停查看合格率，点击查看当日个人抽检</span></div><svg class="trend" viewBox="0 0 900 240" role="img" aria-label="每日抽检量">${rows.map((r,i)=>{
-    const width=800/Math.max(rows.length,1),x=50+i*width;
+  return`<div class="legend">${labels.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${n}</span>`).join('')}<span>堆叠 = 当日抽检判定次数；悬停查看合格率，点击查看当日个人抽检</span></div><svg class="trend" viewBox="0 0 900 240" role="img" aria-label="每日抽检量">${gridLines(max)}${data.map((r,i)=>{
+    const width=800/Math.max(data.length,1),x=50+i*width;
     const tip=`${r.day}\n邮件普检：${r.general}\n邮件专检：${r.special}\n会话普检：${r.chat}\n抽检合计：${r.total}\n合格：${r.passed}\n合格率：${r.rate}`;
-    if(!r.total)return`<g class="qa-bar" data-qc-day="${r.day}" data-tip="${esc(tip)}"><title>${esc(tip)}</title><rect x="${x}" y="188" width="${Math.max(3,width-5)}" height="2" fill="#e2e8f0" rx="1"/>${i%Math.max(1,Math.ceil(rows.length/12))===0?`<text x="${x}" y="215" font-size="11" fill="#94a3b8" font-weight="500">${r.day.slice(5)}</text>`:''}</g>`;
+    if(!r.total)return`<g class="qa-bar" data-qc-day="${r.day}" data-tip="${esc(tip)}"><title>${esc(tip)}</title><rect x="${x}" y="188" width="${Math.max(3,width-5)}" height="2" fill="#e2e8f0" rx="1"/>${i%Math.max(1,Math.ceil(data.length/12))===0?`<text x="${x}" y="215" font-size="11" fill="#94a3b8" font-weight="500">${r.day.slice(5)}</text>`:''}</g>`;
     let acc=0;
-    return`<g class="qa-bar" data-qc-day="${r.day}" data-tip="${esc(tip)}"><title>${esc(tip)}</title>${keys.map((key,j)=>{const h=r[key]/max*160,y=190-acc-h;acc+=h;return h?`<rect x="${x}" y="${y}" width="${Math.max(3,width-5)}" height="${h}" fill="${colors[j]}" rx="1"/>`:''}).join('')}<rect x="${x}" y="10" width="${width}" height="185" fill="transparent"/>${i%Math.max(1,Math.ceil(rows.length/12))===0?`<text x="${x}" y="215" font-size="11" fill="#64748b" font-weight="500">${r.day.slice(5)}</text>`:''}</g>`;
+    return`<g class="qa-bar" data-qc-day="${r.day}" data-tip="${esc(tip)}"><title>${esc(tip)}</title>${keys.map((key,j)=>{const h=r[key]/max*160,y=190-acc-h;acc+=h;return h?`<rect x="${x}" y="${y}" width="${Math.max(3,width-5)}" height="${h}" fill="${colors[j]}" rx="1"/>`:''}).join('')}<rect x="${x}" y="10" width="${width}" height="185" fill="transparent"/>${i%Math.max(1,Math.ceil(data.length/12))===0?`<text x="${x}" y="215" font-size="11" fill="#64748b" font-weight="500">${r.day.slice(5)}</text>`:''}</g>`;
   }).join('')}</svg><div class="chart-tooltip" hidden></div>`;
 }
 
@@ -326,10 +410,14 @@ function agentBoard(c){
 }
 
 function reviewerBoard(c){
-  const samples=sampleRows(c);
+  const revPick=$('reviewer')?.value||'all';
+  const revMeta={Antigone:{name:'张婷',team:'深圳3组'},Heloise:{name:'刘爱',team:'南昌组'}};
+  const revTeam=revMeta[revPick]?.team;
+  const scopeLabel=revPick==='all'?'全部质检人':revMeta[revPick].name;
+  const samplesAll=sampleRows(c);
+  const samples=revTeam?samplesAll.filter(r=>r.team===revTeam):samplesAll;
   const totInspected=samples.reduce((n,r)=>n+r.total,0);
   const totPassed=samples.reduce((n,r)=>n+r.passed,0);
-  const totFailed=totInspected-totPassed;
   const overallRate=totInspected?(totPassed/totInspected*100).toFixed(2)+'%':'—';
   const typeTotals={general:0,special:0,chat:0};
   samples.forEach(r=>{typeTotals[r.type]=(typeTotals[r.type]||0)+r.total});
@@ -339,9 +427,8 @@ function reviewerBoard(c){
   const inPeriod=podAppeals.filter(r=>!r.qcDate||(r.qcDate>=c.s&&r.qcDate<=c.e));
   const hasAppeals=inPeriod.length>0;
   const appealsFallback=c.s.startsWith('2026-11')||c.e.startsWith('2026-11');
-  const appeals=hasAppeals?inPeriod:(appealsFallback?podAppeals:[]);
-  const qaAppeals=appeals.filter(r=>roles[r.reviewer]==='质检员');
-  const backupAppeals=appeals.filter(r=>roles[r.reviewer]==='后备管理');
+  const appealsAll=hasAppeals?inPeriod:(appealsFallback?podAppeals:[]);
+  const appeals=revPick==='all'?appealsAll:appealsAll.filter(r=>r.reviewer===revPick);
   const stageCount=k=>appeals.filter(r=>appealStage(r)===k).length;
   const appealsSuccess=stageCount('success');
   const appealsSpecial=stageCount('special');
@@ -350,35 +437,35 @@ function reviewerBoard(c){
   const appealsPending=stageCount('pending')+stageCount('awaitLeader');
   const appealsPassed=appealsSuccess+appealsSpecial;
   const appealsFailed=appealsMaintain+appealsLeaderReject;
-  const needAppeals=appeals.filter(r=>r.needAppeal!==false);
-  const needAll=needAppeals.length;
+  const needAll=appealsAll.filter(r=>r.needAppeal!==false).length;
   const appealsRate=needAll?(appealsSuccess/needAll*100).toFixed(1)+'%':'—';
 
   const suggestions=(V.suggestions||[]).filter(s=>{const d=dateKey(s.date);return!d||(d>=c.s&&d<=c.e)});
   const podSuggestions=suggestions.filter(s=>s.author==='张婷'||s.author==='刘爱');
+  const mySuggestions=revPick==='all'?podSuggestions:podSuggestions.filter(s=>s.author===revMeta[revPick].name);
+  const adoptedRows=mySuggestions.filter(s=>s.status==='是');
+  const adopted=adoptedRows.length;
+  const hasSug=mySuggestions.length>0;
   const sugTotal=(V.suggestions||[]).length;
-  const sugStats=V.suggestionsStats?.pod_reviewers||{};
-  const adopted=(sugStats['张婷']?.adopted||0)+(sugStats['刘爱']?.adopted||0);
-  const hasSug=suggestions.length>0;
 
   const periodLabel=c.s.slice(0,7);
   const readLabel=(V.readAt||'').replace('T',' ').slice(0,16);
-  const sampleDays=[...new Set(samples.map(r=>r.replyDate))].sort();
-  const lastSample=sampleDays.at(-1)||'';
-  const coverage=!sampleDays.length?'所选周期暂无抽检记录。':`已覆盖 ${sampleDays.length} 个有抽检记录的日期${lastSample<c.e?`；源表抽检记录截至 ${lastSample}，之后日期暂无记录`:''}。`;
-  const coverageExtra=c.s.startsWith('2026-11')&&lastSample?' 11/29–11/30 源表暂无抽检记录，故图表末两日为空白占位。':'';
+  const qcDays=[...new Set(samples.map(r=>r.qaDate||r.replyDate))].sort();
+  const lastQc=qcDays.at(-1)||'';
+  const coverage=!qcDays.length?'所选周期暂无抽检记录。':`已覆盖 ${qcDays.length} 个抽检日，最近一次抽检 ${lastQc}${lastQc<c.e?`；${lastQc} 之后源表暂无记录`:''}。`;
+  const coverageExtra=lastQc?` 图表按抽检日统计，${lastQc} 的抽检已计入。`:'';
 
   const revDefs=[
     {id:'Antigone',name:'张婷',team:'深圳3组',module:'深圳3组 邮件/会话质检'},
     {id:'Heloise',name:'刘爱',team:'南昌组',module:'南昌组 邮件/会话质检'}
-  ];
+  ].filter(r=>revPick==='all'||revPick===r.id);
   const revRows=revDefs.map(rev=>{
     const sRows=podSuggestions.filter(s=>s.author===rev.name&&s.status==='是');
     return`<tr><td><b>${rev.id}</b></td><td><b>${rev.name}</b></td><td><b>${sRows.length} 条</b></td><td>${rev.module}</td></tr>`;
   }).join('');
 
   const kpiRows=Object.keys(roles).map(id=>{
-    const rows=appeals.filter(r=>r.reviewer===id),role=roles[id];
+    const rows=appealsAll.filter(r=>r.reviewer===id),role=roles[id];
     const need=rows.filter(r=>r.needAppeal!==false).length;
     const ok=rows.filter(r=>r.result==='复议成功').length;
     const sp=rows.filter(r=>r.result==='特殊情况').length;
@@ -388,50 +475,39 @@ function reviewerBoard(c){
     const pass=ok+sp,fail=mt+lr;
     const rate=needAll?(ok/needAll*100).toFixed(1)+'%':'—';
     return{id,role,name:reviewerName(id),need,ok,sp,mt,lr,pd,pass,fail,rate};
-  }).sort((a,b)=>(a.role==='质检员'?0:1)-(b.role==='质检员'?0:1)||b.need-a.need);
+  }).filter(x=>revPick==='all'||x.id===revPick)
+    .sort((a,b)=>(a.role==='质检员'?0:1)-(b.role==='质检员'?0:1)||b.need-a.need);
   const kpiTableRows=appeals.length?kpiRows.map(x=>`<tr><td><span class="role-tag ${x.role==='质检员'?'qa':'backup'}">${x.role}</span></td><td><b>${esc(x.name)}</b> <small style="color:#94a3b8">(${esc(x.id)})</small></td><td>${x.need}</td><td>${x.ok}</td><td>${x.sp}</td><td>${x.mt}</td><td>${x.lr}</td><td>${x.pd}</td><td><span class="pill ${x.pass?'success':'muted'}">${x.pass}</span></td><td><span class="pill ${x.fail?'danger':'muted'}">${x.fail}</span></td><td><span class="pill ${x.ok?'success':'muted'}">${x.ok} / ${needAll} · ${x.rate}</span></td></tr>`).join(''):'<tr><td colspan="11" class="empty">复议台账覆盖 2026-11，所选周期无记录</td></tr>';
 
-  const failList=failRows(c);
-  const failCats=catCounts(failList);
-  const failEmail=failList.filter(f=>f.type!=='chat'),failChat=failList.filter(f=>f.type==='chat');
-  const failCatRows=failCats.map(x=>{
-    const e=failEmail.filter(f=>(f.category||'未分类')===x.name).length,ch=failChat.filter(f=>(f.category||'未分类')===x.name).length;
-    return`<tr><td><b>${esc(x.name)}</b></td><td>${e}</td><td>${ch}</td><td><b>${x.count}</b></td><td>${pct(x.count,failList.length).toFixed(1)}%</td></tr>`;
+  // ---- 问题结构：一类 → 二类 → 三类 ----
+  const failList=failRows(c).filter(f=>revPick==='all'||f.reviewer===revPick);
+  const tree=qcTree(failList);
+  const cat1=tree.map(x=>({name:x.name,count:x.total,color:CAT1_COLOR[x.name]}));
+  const topSubs=tree.flatMap(x=>x.items.map(i=>({...i,cat1:x.name,color:CAT1_COLOR[x.name]}))).sort((a,b)=>b.total-a.total).slice(0,10);
+  const treeRows=tree.map(x=>{
+    const head=`<tr class="tree-l1"><td><span class="tree-dot" style="background:${CAT1_COLOR[x.name]}"></span><b>${esc(x.name)}</b></td><td>${x.items.length} 个问题项</td><td>—</td><td><b>${x.total}</b></td><td>${pct(x.total,failList.length).toFixed(1)}%</td></tr>`;
+    const subs=x.items.map(i=>`<tr class="tree-l2"><td>└ ${esc(x.name)}</td><td><b>${esc(i.name)}</b></td><td>${i.types.general||0} / ${i.types.special||0} / ${i.types.chat||0}</td><td>${i.total}</td><td>${pct(i.total,failList.length).toFixed(1)}%</td></tr>`).join('');
+    return head+subs;
   }).join('');
-  // 质检员每日抽检量：按「抽检日」把明细表的抽检量拆成邮件（普检+专检）与会话
-  const revTeams=[{id:'Antigone',name:'张婷',team:'深圳3组'},{id:'Heloise',name:'刘爱',team:'南昌组'}];
-  const byDayRev=new Map();
-  samples.forEach(r=>{
-    const d=r.qaDate||r.replyDate;
-    if(!d||d<c.s||d>c.e)return;
-    const rev=revTeams.find(t=>t.team===r.team);
-    if(!rev)return;
-    const key=d+'|'+rev.id;
-    const cur=byDayRev.get(key)||{date:d,rev,mail:0,chat:0,total:0,passed:0,mailSeen:false,chatSeen:false};
-    if(r.type==='chat'){cur.chat+=r.total;cur.chatSeen=true;}else{cur.mail+=r.total;cur.mailSeen=true;}
-    cur.total+=r.total;
-    cur.passed+=r.passed;
-    byDayRev.set(key,cur);
-  });
-  const rdList=[...byDayRev.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.rev.id.localeCompare(b.rev.id));
-  const rdRows=rdList.map(x=>{
-    const reg=(V.reviewerDaily||[]).find(r=>r.date===x.date&&r.reviewer===x.rev.id);
-    const rate=x.total?(x.passed/x.total*100).toFixed(2)+'%':'—';
-    return`<tr><td>${x.date}</td><td><b>${x.rev.name}</b></td><td>${x.mailSeen?fmt(x.mail):'—'}</td><td>${x.chatSeen?fmt(x.chat):'—'}</td><td><b>${fmt(x.total)}</b></td><td><span class="pill ${rateClass(x.passed,x.total)}">${rate}</span></td><td>${reg?fmt(reg.inspected):'—'}</td></tr>`;
+  const catLegend=cat1.map(x=>`<div class="cat-leg"><span class="tree-dot" style="background:${x.color}"></span><b>${esc(x.name)}</b><span>${x.count} 条 · ${pct(x.count,failList.length).toFixed(1)}%</span></div>`).join('');
+
+  // ---- 质检员每日抽检量（按抽检日） ----
+  const regRows=(V.reviewerDaily||[]).filter(r=>r.date>=c.s&&r.date<=c.e&&(revPick==='all'||r.reviewer===revPick)).map(r=>{
+    const rate=r.inspected?(r.passed/r.inspected*100).toFixed(2)+'%':'—';
+    return`<tr><td>${r.date}</td><td><b>${r.name}</b></td><td>${fmt(r.inspected)}</td><td><span class="pill ${rateClass(r.passed,r.inspected)}">${rate}</span></td></tr>`;
   }).join('');
-  const adoptedRows=podSuggestions.filter(s=>s.status==='是');
 
   return cards([
-    [`${periodLabel} 质检合格率`,overallRate,`合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)} · 仅 POD`],
-    ['团队复议总量',hasAppeals?appeals.length+' 条':'—',hasAppeals?`需复议（是）${needAppeals.length} · 最终通过 ${appealsPassed} · 最终不通过 ${appealsFailed} · 待判定 ${appealsPending}；成功率 ${appealsRate}`:'复议台账仅覆盖 11 月'],
-    ['质检优化建议',hasSug?`${adopted} 条已采纳`:'—',hasSug?`张婷 ${sugStats['张婷']?.adopted||0} · 刘爱 ${sugStats['刘爱']?.adopted||0} · 仅统计已采纳`:'建议台账仅覆盖 11 月'],
+    [`${periodLabel} 质检合格率`,overallRate,`${scopeLabel} · 合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`],
+    [revPick==='all'?'团队复议总量':`${scopeLabel} 复议量`,hasAppeals?appeals.length+' 条':'—',hasAppeals?`需复议（是）${appeals.length} · 最终通过 ${appealsPassed} · 最终不通过 ${appealsFailed} · 待判定 ${appealsPending}；成功率 ${appealsRate}`:'复议台账仅覆盖 11 月'],
+    ['质检优化建议',hasSug?`${adopted} 条已采纳`:'—',hasSug?`${scopeLabel} · 共填写 ${mySuggestions.length} 条 · 仅统计已采纳`:'建议台账仅覆盖 11 月'],
     [`${periodLabel} 抽检总量`,fmt(totInspected),`普检 ${fmt(typeTotals.general)} · 专检 ${fmt(typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`]
   ])+
-  panel(`${periodLabel} 每日抽检量与合格率`,coverage+coverageExtra+' 悬停查看当日抽检结构与合格率，点击查看当日个人抽检明细。',qaTrend(c))+
-  panel(`${periodLabel} 质检问题分类分布`,failList.length?`基于 ${failList.length} 条不合格明细按问题大类统计，区分邮件抽检与会话抽检；下方标签为具体问题及条数。`:'所选周期没有不合格明细（该月份未接入明细表）。',failList.length?table(['问题大类','邮件抽检不合格','会话抽检不合格','合计','占比'],failCatRows)+`<div class="cat-side" style="margin-top:12px">${catCounts(failList,'label').slice(0,14).map(x=>`<span class="chip">${esc(x.name)} <b>${x.count}</b></span>`).join('')}</div>`:'<div class="empty">暂无不合格明细数据。</div>')+
-  panel(`${periodLabel} 质检员每日抽检量 · 邮件 / 会话拆分`,'按抽检日统计：邮件抽检＝普检＋专检，会话抽检＝会话抽检；“—”表示源表当日没有该类型记录（会话抽检表按城市分区段，深圳仅覆盖 11/01–11/15、南昌仅 11/16–11/29）。最后一列「报数登记」为金山「质检报数」独立登记的当日总量，仅 3 天有值，用于交叉核对（两表统计口径略有差异）。',rdRows?table(['抽检日','质检员','邮件抽检','会话抽检','当日合计','合格率','报数登记（参考）'],rdRows):'<div class="empty">所选周期没有质检员日抽检数据。</div>')+
+  panel(`${periodLabel} 每日抽检量与合格率`,`${scopeLabel}；${coverage}${coverageExtra} 悬停查看当日抽检结构与合格率，点击查看当日个人抽检明细。`,qaTrend(c,samples))+
+  panel(`${periodLabel} 质检员每日抽检量 · 邮件 / 会话`,revPick==='all'?'左右两根柱分别为张婷、刘爱当日抽检量；柱内下段为邮件抽检（普检＋专检），上段为会话抽检。悬停查看拆分与合格率。':'按抽检日展示当日邮件抽检（普检＋专检）与会话抽检的构成，悬停查看拆分与合格率。',revTrend(c,samples,revPick)+`<details class="reg-details"><summary>金山「质检报数」交叉核对（仅 3 天有登记）</summary>${regRows?table(['抽检日','质检员','报数登记量','登记合格率'],regRows):'<div class="empty">该周期没有报数记录</div>'}<p class="hint" style="margin:10px 0 0">报数为质检员自行登记的总量，与明细表口径略有差异，仅作核对参考。</p></details>`)+
+  panel(`${periodLabel} 质检问题结构 · 一类 / 二类 / 三类`,failList.length?`${scopeLabel} 判定不合格共 ${failList.length} 条${revPick==='all'?'（含 2 名质检员与 4 名后备管理）':''}。一类＝问题大类，二类＝具体问题，三类＝抽检类型（普检 / 专检 / 会话）。`:'所选周期没有不合格明细（该月份未接入明细表）。',failList.length?`<div class="qc-split"><div class="qc-donut">${donut(cat1,failList.length)}<div class="cat-legend">${catLegend}</div></div><div class="qc-top"><h4>二类问题 TOP 10</h4>${hbars(topSubs,failList.length,r=>r.color)}</div></div><details class="tree-details" open><summary>一类 → 二类 → 三类 完整明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
   panel(`${periodLabel} 质检员价值贡献 · 仅统计已采纳`,'价值贡献与复议 KPI 分开考核；本表只登记已采纳（状态=是）的优化建议，未采纳的不计入。',table(['质检员','姓名','已采纳建议','负责模块'],revRows))+
-  panel('质检复议成功率 · KPI 考核',`复议成功率 = 个人复议成功数 ÷ 全部需复议总数（${needAll} 条）；特殊情况计入分母、不计入分子；组长不通过不进入质检判定，未判定案件单列。数据源：深圳／南昌 11 月不合格明细表，快照 ${V.appealsMeta?.snapshot||readLabel}。`,table(['角色','人员','需复议','复议成功','特殊情况','维持原判','组长驳回','待判定','最终通过','最终不通过','成功率（成功 / 全部需复议）'],kpiTableRows,'kpi-table'))+
+  panel('质检复议成功率 · KPI 考核',`复议成功率 = 个人复议成功数 ÷ 全部需复议总数（${needAll} 条，不随筛选变化）；特殊情况计入分母、不计入分子；组长不通过不进入质检判定，未判定案件单列。数据源：深圳／南昌 11 月不合格明细表，快照 ${V.appealsMeta?.snapshot||readLabel}。`,table(['角色','人员','需复议','复议成功','特殊情况','维持原判','组长驳回','待判定','最终通过','最终不通过','成功率（成功 / 全部需复议）'],kpiTableRows,'kpi-table'))+
   panel(`复议明细 · ${hasAppeals?periodLabel+' 共 '+appeals.length+' 条':appealsFallback?'11 月 POD 共 '+appeals.length+' 条':'所选周期无记录'}（点击展开）`,`仅列 POD 业务复议（2 名质检员＋4 名后备管理）；普货复核人 16 条已排除。${hasAppeals?'':appealsFallback?'当前周期无记录，展示 11 月 POD 全量。':'复议台账覆盖 2026-11，所选周期无记录。'}`, `<details class="appeal-details"><summary>展开查看逐条复议记录与判定依据</summary>${table(['复核角色','地区','子表','工单/会话','客服','质检日期','质检人','不合格类型','组长判定','最终判定','复议结果（质检填）','客服复议理由','组长驳回理由','质检答复'],appeals.slice().sort((x,y)=>(roles[x.reviewer]==='质检员'?0:1)-(roles[y.reviewer]==='质检员'?0:1)||(y.qcDate||'').localeCompare(x.qcDate||'')).map(r=>{
     const role=roles[r.reviewer]||'其他',stage=appealStage(r);const lv=['','未填'].includes(r.leaderVerdict)?'待填':r.leaderVerdict;const rs=['','未填'].includes(r.result)?'待填':r.result;
     return`<tr><td><span class="role-tag ${role==='质检员'?'qa':'backup'}">${role}</span></td><td>${esc(r.region)}</td><td>${esc(r.sheetType)}</td><td>#${esc(r.ticketId)}</td><td>${esc(r.agent||'—')}</td><td>${esc(r.qcDate)}</td><td>${esc(r.reviewer)}</td><td>${esc(r.failType)}</td><td><span class="pill ${r.leaderVerdict==='通过'?'success':r.leaderVerdict==='不通过'?'danger':'muted'}">${esc(lv)}</span></td><td><span class="pill ${stagePill[stage]}">${stageLabel[stage]}</span></td><td>${stage==='leaderRejected'?'—':esc(rs)}</td><td class="wrap-note"><div class="note-clamp" title="${esc(r.agentReason||'—')}">${esc(r.agentReason||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(r.leaderReason||'—')}">${esc(r.leaderReason||'—')}</div></td><td class="wrap-note"><div class="note-clamp" title="${esc(r.qcReason||'—')}">${esc(r.qcReason||'—')}</div></td></tr>`;
@@ -446,8 +522,10 @@ function render(){
   $('title').textContent=titles[tab][0];
   $('subtitle').textContent=titles[tab][1];
   $('agentLabel').hidden=tab!=='agent';
+  $('reviewerLabel').hidden=tab!=='qc';
+  $('teamLabel').hidden=tab==='qc';
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
-  $('range').textContent=`统计周期：${c.s||'未选择'} — ${c.e||'未选择'} · 每日工作量按处理日期，质检数据按回复日期统计`;
+  $('range').textContent=`统计周期：${c.s||'未选择'} — ${c.e||'未选择'} · ${tab==='qc'?'质检数据按抽检日期统计':'每日工作量按处理日期，质检数据按回复日期统计'}`;
   
   if(!c.s||!c.e||c.s>c.e){
     $('content').innerHTML='<div class="empty">请填写有效的开始和结束日期，开始日期不能晚于结束日期</div>';
@@ -482,12 +560,13 @@ document.querySelector('nav').onclick=e=>{
   if(b){
     tab=b.dataset.tab;
     tagFilter=null;
+    if(tab==='qc')$('team').value='all';
     render();
   }
 };
 
 $('mode').onchange=periods;
-['period','team','agent','start','end'].forEach(id=>$(id).onchange=()=>{
+['period','team','agent','reviewer','start','end'].forEach(id=>$(id).onchange=()=>{
   tagFilter=null;
   render();
 });
@@ -495,6 +574,7 @@ $('mode').onchange=periods;
 $('reset').onclick=()=>{
   $('mode').value='month';
   $('team').value='all';
+  $('reviewer').value='all';
   tagFilter=null;
   periods();
 };
@@ -515,25 +595,27 @@ $('content').onclick=e=>{
 $('close').onclick=()=>$('detail').close();
 
 document.addEventListener('pointerover',e=>{
-  const el=e.target.closest('.day-bar,.qa-bar');
+  const el=e.target.closest('.day-bar,.qa-bar,.qc-bar');
   if(!el)return;
   const tip=el.closest('.panel').querySelector('.chart-tooltip');
-  if(tip){
+  if(tip&&el.dataset.tip){
     tip.hidden=false;
     tip.textContent=el.dataset.tip;
   }
 });
 
 document.addEventListener('pointerout',e=>{
-  if(e.target.closest('.day-bar,.qa-bar')){
+  if(e.target.closest('.day-bar,.qa-bar,.qc-bar')){
     document.querySelectorAll('.chart-tooltip').forEach(t=>t.hidden=true);
   }
 });
 
 function openQaDay(day){
-  const c=scope(),rows=sampleRows({...c,s:day,e:day});
+  const c=scope(),revPick=$('reviewer')?.value||'all',revTeam={Antigone:'深圳3组',Heloise:'南昌组'}[revPick];
+  const rows=(V.samples||[]).filter(r=>(r.qaDate||r.replyDate)===day&&c.ids.has(String(r.agent).toLowerCase())&&(!revTeam||r.team===revTeam));
+  const list=revTeam?c.list.filter(a=>a.team===revTeam):c.list;
   $('detailTitle').textContent=day+' · 每日质检抽检明细';
-  $('detailBody').innerHTML=table(['客服','团队','邮件普检','邮件专检','会话普检','抽检合计','合格','合格率'],c.list.map(a=>{
+  $('detailBody').innerHTML=table(['客服','团队','邮件普检','邮件专检','会话普检','抽检合计','合格','合格率'],list.map(a=>{
     const mine=rows.filter(r=>r.agent===a.id),
       g=qaMetric(mine.filter(r=>r.type==='general')),
       s=qaMetric(mine.filter(r=>r.type==='special')),
