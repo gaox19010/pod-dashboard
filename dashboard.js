@@ -479,6 +479,7 @@ function reviewerBoard(c){
   const lastQc=qcDays.at(-1)||'';
   const coverage=!qcDays.length?'所选周期暂无抽检记录。':`已覆盖 ${qcDays.length} 个抽检日，最近一次抽检 ${lastQc}${lastQc<c.e?`；${lastQc} 之后源表暂无记录`:''}。`;
   const coverageExtra=lastQc?` 图表按抽检日统计，${lastQc} 的抽检已计入。`:'';
+  const sourceNote=periodLabel==='2026-11'?' 11/30 深圳质检表已归档且无访问权限，当日只统计到南昌抽检。':'';
 
   const revDefs=[
     {id:'Antigone',name:'张婷',team:'深圳3组',module:'深圳3组 邮件/会话质检'},
@@ -619,7 +620,7 @@ function reviewerBoard(c){
     ['质检优化建议（已采纳）',hasSug?`${adopted} 条`:'—',hasSug?`${scopeLabel} · 共填写 ${mySuggestions.length} 条 · 仅统计已采纳`:'建议台账仅覆盖 11 月'],
     [`${periodLabel} 抽检总量`,fmt(totInspected),`普检 ${fmt(typeTotals.general)} · 专检 ${fmt(typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`]
   ])+
-  panel(`${periodLabel} 总体 · 每日抽检量与合格率`,`${scopeLabel}；${coverage}${coverageExtra} 柱高＝当日抽检量（按抽检日堆叠），悬停查看结构与合格率，点击查看当日个人抽检。`,qaTrend(c,samples))+
+  panel(`${periodLabel} 总体 · 每日抽检量与合格率`,`${scopeLabel}；${coverage}${coverageExtra}${sourceNote} 柱高＝当日抽检量（按抽检日堆叠），悬停查看结构与合格率，点击查看当日个人抽检。`,qaTrend(c,samples))+
   panel(`${periodLabel} 质检员对比 · 总—分`,revPick==='all'?'上方是团队总量，下方两张卡分别是张婷、刘爱：负责组的抽检量、合格率、邮件/会话构成、每日走势，以及个人复议与建议贡献。抽检量按负责组统计，不合格明细按质检人归属，两者口径不同。':'当前只显示所选质检员。',totalStrip+`<div class="split-grid">${revCards}</div>`+
     `<details class="reg-details"><summary>金山「质检报数」交叉核对（仅 3 天有登记）</summary>${regRows?table(['抽检日','质检员','报数登记量','登记合格率'],regRows):'<div class="empty">该周期没有报数记录</div>'}<p class="hint" style="margin:10px 0 0">报数为质检员自行登记的总量，与明细表口径略有差异，仅作核对参考。</p></details>`)+
   panel(`${periodLabel} 问题结构 · 总—分`,failList.length?(()=>{const byRev=revDefs.map(r=>[r.name,failList.filter(f=>f.reviewer===r.id).length]);const other=failList.length-byRev.reduce((n,x)=>n+x[1],0);const failedTotal=totInspected-totPassed;return`${scopeLabel} 判定不合格共 ${failList.length} 条：${byRev.map(([n,c])=>`${n} ${c} 条`).join('、')}${other>0?`、后备管理 ${other} 条`:''}；合格率表按客服汇总不合格 ${fmt(failedTotal)} 条，两表登记口径略有差异。一类＝问题大类，二类＝具体问题，三类＝抽检类型（普检 / 专检 / 会话）。`})():'所选周期没有不合格明细（该月份未接入明细表）。',failList.length?`<div class="qc-split"><div class="qc-donut">${donut(cat1,failList.length)}<div class="cat-legend">${catLegend}</div></div><div class="qc-top"><h4>二类问题 TOP 10（总体）</h4>${hbars(topSubs,failList.length,r=>r.color)}</div></div><div class="split-grid">${revProbs}</div><details class="tree-details"><summary>展开 一类 → 二类 → 三类 完整明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
