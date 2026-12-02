@@ -57,7 +57,8 @@
     const A = {
       typeN: {}, domN: {}, tree: {}, refund: 0, real: 0, actionable: 0, claimable: 0, preship: 0,
       domReal: {}, domSub: {}, domReason: {}, domReason3: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {},
-      supClaim: 0, supNoClaim: 0
+      supClaim: 0, supNoClaim: 0,
+      pre: { n: 0, usd: 0, byDom: {}, byL3: {} }
     };
     DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; A.domReason[d] = {}; A.domReason3[d] = {}; });
 
@@ -90,11 +91,20 @@
 
       const tTot = r[2] || 0, car = dec('carrier', r[17]), sl = r[20] || [];
       const ks = (r[18] || '').split(',').filter(Boolean);
+      let hasPre = false;
       for (const a of r[13]) {
         const ad = dec('dom', a[0]), st = dec('stage', a[3]), v = a[4];
         const al2 = dec('l2', a[1]), al3 = dec('l3', a[2]);
         A.refund += v;
-        if (st === PRE) { A.preship += v; continue; }
+        if (st === PRE) {
+          A.preship += v;
+          hasPre = true;
+          const pd = ad === '不可归因' ? '其他' : ad;
+          A.pre.byDom[pd] = (A.pre.byDom[pd] || 0) + v;
+          const po = A.pre.byL3[al3] || (A.pre.byL3[al3] = { usd: 0, n: 0, dom: pd });
+          po.usd += v; po.n++;
+          continue;
+        }
         A.real += v;
         if (ad === '不可归因') continue;
         A.domReal[ad] = (A.domReal[ad] || 0) + v;
@@ -132,6 +142,7 @@
           if (ag) { const o = A.agent[ag] || (A.agent[ag] = { usd: 0, n: 0 }); o.usd += v; o.n++; }
         }
       }
+      if (hasPre) { A.pre.n++; A.pre.usd += tTot; }
     }
     return A;
   }
@@ -198,6 +209,45 @@
     return `<span class="fchip">已筛选 <b>${esc(label)}</b><i ${clearAttr}>×</i></span>`;
   }
 
+  /* ---------- 发货前取消 · 挽单分组 ---------- */
+  const PRE_BUCKET = {
+    '不喜欢/改主意': '客户改主意 · 可挽单', '尺码选错': '客户改主意 · 可挽单',
+    '未说明原因': '客户改主意 · 可挽单', '威胁差评/拒付': '客户改主意 · 可挽单',
+    '无货源': '产品与描述 · 源头预防', '延迟发货': '产品与描述 · 源头预防',
+    '与尺码表不符': '产品与描述 · 源头预防', '成分不符': '产品与描述 · 源头预防',
+    '手感不符': '产品与描述 · 源头预防', '厚薄不符': '产品与描述 · 源头预防',
+    '偏大': '产品与描述 · 源头预防', '偏小': '产品与描述 · 源头预防',
+    '版型结构不符': '产品与描述 · 源头预防', '缝制缺陷': '产品与描述 · 源头预防',
+    '配件缺陷': '产品与描述 · 源头预防', '发错款/错码': '产品与描述 · 源头预防',
+    '漏发/少件': '产品与描述 · 源头预防', '图案内容不符': '产品与描述 · 源头预防',
+    '颜色色差': '产品与描述 · 源头预防', '产地不符': '产品与描述 · 源头预防',
+    '描述夸大': '产品与描述 · 源头预防', '质价不符': '产品与描述 · 源头预防',
+    '宣传工艺不符': '产品与描述 · 源头预防', '污渍': '产品与描述 · 源头预防',
+    '异味': '产品与描述 · 源头预防', '印刷缺陷': '产品与描述 · 源头预防',
+    '耐用性': '产品与描述 · 源头预防', '定制内容错误': '产品与描述 · 源头预防',
+    '运输丢件': '物流与政策 · 体验修复', '运输超期': '物流与政策 · 体验修复',
+    '无法派送': '物流与政策 · 体验修复', '折扣差额': '物流与政策 · 体验修复',
+    '退款到账延迟': '物流与政策 · 体验修复', '运费/关税说明不清': '物流与政策 · 体验修复',
+    '税费/小费规则': '物流与政策 · 体验修复', '支付失败': '物流与政策 · 体验修复'
+  };
+  function preAmt(A, names) {
+    return names.reduce((s, n) => s + ((A.pre.byL3[n] || {}).usd || 0), 0);
+  }
+  function preshipBuckets(A) {
+    const g = {};
+    Object.entries(A.pre.byL3).forEach(([k, v]) => {
+      const b = PRE_BUCKET[k] || '其他 · 需备注补全';
+      const o = g[b] || (g[b] = { usd: 0, n: 0 });
+      o.usd += v.usd; o.n += v.n;
+    });
+    return Object.entries(g).sort((a, b) => b[1].usd - a[1].usd)
+      .map(([k, v]) => [k, v.usd, v.n, k]);
+  }
+  function preshipTop(A) {
+    return Object.entries(A.pre.byL3).sort((a, b) => b[1].usd - a[1].usd).slice(0, 8)
+      .map(([k, v]) => [k, v.usd, v.n, k]);
+  }
+
   /* ---------- 板块一 ---------- */
   function sec1(A, rows) {
     const tot = rows.length;
@@ -249,6 +299,35 @@
         <div class="cd-h"><h3>客诉量日趋势</h3><span class="u">客诉件数</span>
           <span class="r">${isDay ? `已选 ${S.from.slice(5)} · <b class="lk" data-day="${S.from}">取消筛选</b>` : '点击任一柱体可筛选该日'}</span></div>
         <div class="cd-b">${trend(baseDaily())}</div>
+      </div>
+
+      <div class="cd" style="margin-bottom:14px">
+        <div class="cd-h"><h3>发货前取消 · 挽单分析</h3><span class="u">美元 · 岗位价值主战场</span>
+          <span class="r">${num(A.pre.n)} 单 · ${usd(A.preship)} · 占退款 ${pc(A.preship, A.refund)}</span></div>
+        <div class="cd-b">
+          <div class="g2">
+            <div>
+              <div class="ch" style="margin-bottom:8px">取消原因 · 按干预方式分组</div>
+              ${bars(preshipBuckets(A), A.preship, n => ({
+                '客户改主意 · 可挽单': '#1e40af', '产品与描述 · 源头预防': '#c0392b',
+                '物流与政策 · 体验修复': '#b45309', '其他 · 需备注补全': '#94a3b8'
+              }[n] || '#94a3b8'), { money: true, unit: '笔' })}
+            </div>
+            <div>
+              <div class="ch" style="margin-bottom:8px">取消原因 · 金额 TOP 8</div>
+              ${bars(preshipTop(A), A.preship, '#64748b', { money: true, unit: '笔' })}
+            </div>
+          </div>
+          <div class="nt"><b>怎么干预（挽单 SOP）：</b>
+            ① <b>改主意 / 选错尺码</b>（${usd(preAmt(A, ['不喜欢/改主意', '尺码选错', '未说明原因']))} · 最大头）：下单 24h 黄金响应窗主动确认尺码与预期，
+            <b>免费换码 / 换色代替退款</b>——换款不退款，收入就留住了；
+            ② <b>威胁差评 / 拒付</b>：置顶安抚，小额优惠券化解，优先于所有普通工单；
+            ③ <b>无货源 / 延迟发货</b>：库存联动，主动推荐替代款而不是等客户取消；
+            ④ <b>成分 / 手感 / 尺码表不符</b>：售前咨询纠偏 + 反馈采购修正页面描述，从源头减少。
+            <b>目标：</b>可挽单部分约 ${usd(preAmt(A, ['不喜欢/改主意', '尺码选错', '未说明原因', '威胁差评/拒付']))}，
+            挽单率每提升 10%，每月挽回约 ${usd(preAmt(A, ['不喜欢/改主意', '尺码选错', '未说明原因', '威胁差评/拒付']) * 0.1)}。
+            建议在工单系统加「挽单成功」标记，回流统计挽单率，纳入客服考核。</div>
+        </div>
       </div>
 
       <div class="g2">
@@ -377,10 +456,10 @@
     sum.sort((a, b) => b[3] - a[3]);
 
     const kp = [
-      ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
+      ['退款总额', usd(A.refund), `发货前取消 ${usd(A.preship)} 见板块一挽单分析`, ''],
       ['可追偿金额', usd(A.claimable), `供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}`, 'acc'],
       ['可追偿占退款', pc(A.claimable, A.refund), '每一元都有明确追偿对象', ''],
-      ['供应商可理赔占比', pc(A.supClaim, A.supClaim + A.supNoClaim), `供应商责任 ${usd(A.domReal['供应商'] || 0)} 中有凭证的部分`, ''],
+      ['发货前取消', usd(A.preship), `占退款 ${pc(A.preship, A.refund)} · 客服可介入挽单`, ''],
     ];
     const claimRows = [
       ['供应商', A.supClaim, null, '供应商'],
@@ -586,18 +665,16 @@
         <div class="cd-b">
           <div class="stg3" style="margin-bottom:14px">
             <div class="sg"><div class="t">退款总额</div><div class="v">${usd(A.refund)}</div>
-              <div class="d">全部退款登记，其中 ${usd(A.preship)} 为发货前取消</div></div>
+              <div class="d">全部退款登记</div></div>
             <div class="sg hi"><div class="t">可追偿金额</div><div class="v">${usd(A.claimable)}</div>
               <div class="d">占退款总额 ${pc(A.claimable, A.refund)}：供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}</div></div>
-            <div class="sg"><div class="t">不可追偿</div><div class="v">${usd(A.refund - A.claimable)}</div>
-              <div class="d">客户自身原因 / 主观预期无凭证 / 发货前取消</div></div>
+            <div class="sg hi"><div class="t">发货前取消</div><div class="v">${usd(A.preship)}</div>
+              <div class="d">占退款 ${pc(A.preship, A.refund)} · 客服挽单主战场，见板块一</div></div>
           </div>
           ${bars(claimRows, A.claimable, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
-          <div class="mutedline">客户自身原因 <b>${usd(custAmt)}</b>（买错尺码、改主意、主观不喜欢）与主观预期无凭证部分，不列入追偿。
-            平台运营 <b>${usd(A.domReal['平台运营'] || 0)}</b> 属内部改进项（运费政策 / 优惠券规则），直接内部修复，不产生对外追偿。</div>
           <div class="nt"><b>可追偿 = 供应商可理赔 + 物流商</b>，每一元都有明确对象：承运商按运单号、供应商按 SKU，对应清单可直接导出。
-            供应商责任 ${usd(A.domReal['供应商'] || 0)} 中只有客观缺陷部分（${usd(A.supClaim)}）能拿去理赔，主观预期部分无凭证、不追偿。
-            发货前取消只退回客户款项，未产生货值与运费损失，属订单流失，不计入追偿。</div>
+            供应商责任中只有客观缺陷部分（${usd(A.supClaim)}）能拿去理赔，主观预期部分无凭证、不追偿。
+            发货前取消只退回客户款项，未产生货值与运费损失，不计入追偿——但它是客服<b>挽单干预</b>的窗口，分析见板块一。</div>
         </div>
       </div>
 
