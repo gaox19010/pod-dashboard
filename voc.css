@@ -227,3 +227,14 @@ nav a::after{content:"→";margin-left:auto;font-size:12px;opacity:.5}
 .l3box .bl .nm{text-align:left}
 .nt .ok{color:#0f766e;font-weight:600}
 .nt .pend{color:#b45309;font-weight:600}
+
+/* 导出按钮 */
+.btn-x{margin-left:12px;height:26px;border:1px solid var(--acc);background:var(--acc);color:#fff;
+  border-radius:6px;padding:0 13px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;transition:.14s}
+.btn-x:hover{background:#16309a;border-color:#16309a}
+.cd-h .r .warn{color:var(--warn);font-weight:700}
+
+/* 索赔清单分组行 */
+.tb tr.grp td{background:#f1f5fb;font-size:11.5px;font-weight:700;color:var(--ink2);
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:7px 11px}
+.tb tr.grp td b{color:var(--loss);font-size:12.5px;margin-left:4px}

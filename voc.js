@@ -172,6 +172,24 @@
     }).join('')}</div>`;
   }
 
+  function csvCell(v) {
+    const s = String(v == null ? '' : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function downloadCSV(name, header, rows) {
+    const lines = [header.map(csvCell).join(',')]
+      .concat(rows.map(r => r.map(csvCell).join(',')));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+
   function chipFilter(label, clearAttr) {
     return `<span class="fchip">已筛选 <b>${esc(label)}</b><i ${clearAttr}>×</i></span>`;
   }
@@ -421,8 +439,64 @@
     // 找不到承运商 / 无 SKU 的，不展示
     if (cur === '物流商') det = det.filter(r => dec('carrier', r[17]));
     if (cur === '供应商') det = det.filter(r => (r[18] || '').split(',')[0]);
-    det = det.sort((a, b) => b[2] - a[2]).slice(0, 50);
+    det = det.sort((a, b) => b[2] - a[2]);
+    const detAll = det;
+    det = detAll.slice(0, 50);
 
+    // 承运商索赔清单（沿用当前筛选，导出全量）
+    let claimCard = '', claimCsv = [];
+    if (cur === '物流商') {
+      claimCsv = detAll.map(r => {
+        const last = r[13].filter(a => dec('stage', a[3]) !== PRE && dec('dom', a[0]) === '物流商');
+        return {
+          carrier: dec('carrier', r[17]), trk: r[22] || '', oid: r[23] || '', tid: r[0],
+          date: r[1] || '', l2: last.length ? dec('l2', last[0][1]) : '',
+          l3: last.length ? dec('l3', last[0][2]) : '',
+          amt: last.reduce((s, a) => s + a[4], 0),
+          shop: dec('shop', r[11]).replace(' -pod', ''), country: dec('country', r[10])
+        };
+      });
+      // 客观可举证才入索赔单：无具体原因的另列
+      const excl = claimCsv.filter(c => c.l3 === '无具体缺陷描述');
+      claimCsv = claimCsv.filter(c => c.l3 !== '无具体缺陷描述')
+        .sort((a, b) => a.carrier.localeCompare(b.carrier) || b.amt - a.amt);
+      const exclSum = excl.reduce((s, x) => s + x.amt, 0);
+      const byC = {};
+      claimCsv.forEach(c => (byC[c.carrier] = byC[c.carrier] || []).push(c));
+      const order = Object.keys(byC).sort((a, b) =>
+        byC[b].reduce((s, x) => s + x.amt, 0) - byC[a].reduce((s, x) => s + x.amt, 0));
+      const trkMiss = claimCsv.filter(c => !c.trk).length;
+      let shown = 0;
+      const body = order.map(car => {
+        const list = byC[car];
+        const sum = list.reduce((s, x) => s + x.amt, 0);
+        let html = `<tr class="grp"><td colspan="7">${esc(car)} · ${list.length} 单 · 小计 <b>${usd2(sum)}</b></td></tr>`;
+        for (const c of list) {
+          if (shown >= 200) break;
+          shown++;
+          html += `<tr><td class="mono">${esc(c.trk || '缺运单号')}</td>
+            <td class="mono dim">${esc(c.oid.slice(0, 26) || '—')}</td>
+            <td class="mono dim">${esc(c.tid)}</td>
+            <td class="dim">${esc(c.date)}</td>
+            <td>${esc(c.l2)}</td>
+            <td class="dim">${esc(c.l3)}</td>
+            <td class="num amt loss">${usd2(c.amt)}</td></tr>`;
+        }
+        return html;
+      }).join('');
+      claimCard = `<div class="cd" style="margin-bottom:14px"><div class="cd-h"><h3>承运商索赔清单</h3><span class="u">可直接导出</span>
+        <span class="r">${num(claimCsv.length)} 单 · 合计 ${usd2(claimCsv.reduce((s, x) => s + x.amt, 0))}
+        ${trkMiss ? `· <b class="warn">${num(trkMiss)} 单缺运单号</b>` : ''}
+        <button class="btn-x" id="expClaim">导出 CSV</button></span></div>
+        <div class="cd-b" style="padding-top:12px"><div class="tw" style="max-height:520px"><table class="tb"><thead><tr>
+          <th>运单号</th><th>订单号</th><th>工单号</th><th>退款日期</th><th>问题大类</th><th>具体原因</th><th class="num">计入物流商</th>
+        </tr></thead><tbody>${body}</tbody></table></div>
+        <div class="nt">按承运商分组，组内按金额降序，导出列：承运商 / 运单号 / 订单号 / 工单号 / 退款日期 / 问题大类 / 具体原因 / 金额 / 店铺 / 目的国。
+          导出会跟随当前筛选（月份、店铺、已选承运商）。
+          ${excl.length ? `<b>另有 ${num(excl.length)} 单 ${usd2(exclSum)} 只有「无具体缺陷描述」，证据不足，未列入索赔单。</b>` : ''}</div></div></div>`;
+    }
+
+    window.__CLAIM = claimCsv;
     const entCol = { '物流商': '承运商', '供应商': 'SKU', '客服': '客服人员', '客户': '店铺', '平台运营': '店铺' }[cur] || '实体';
     const entVal = r => {
       const v = entOf(r, cur);
@@ -487,6 +561,8 @@
 
       ${entity}
 
+      ${claimCard}
+
       <div class="cd"><div class="cd-h"><h3>资损明细 · ${esc(cur)}</h3><span class="u">可核查</span>
         <span class="r">${S.reason ? chipFilter('原因：' + S.reason, 'data-clr') : ''}${S.ent ? chipFilter(cur === '客服' ? agName(S.ent) : S.ent, 'data-clr') : ''}金额 TOP ${det.length} · 工单号可反查</span></div>
         <div class="cd-b" style="padding-top:12px">
@@ -550,6 +626,13 @@
       S.type = S.type === v ? '' : v; render();
     });
     document.querySelectorAll('[data-clr-t]').forEach(el => el.onclick = e => { e.stopPropagation(); S.type = ''; render(); });
+    const bx = $('expClaim');
+    if (bx) bx.onclick = () => {
+      if (!window.__CLAIM || !window.__CLAIM.length) return;
+      const head = ['承运商', '运单号', '订单号', '工单号', '退款日期', '问题大类', '具体原因', '金额USD', '店铺', '目的国'];
+      downloadCSV('POD_承运商索赔清单_' + S.from + '_' + S.to + '.csv', head,
+        window.__CLAIM.map(c => [c.carrier, c.trk, c.oid, c.tid, c.date, c.l2, c.l3, c.amt.toFixed(2), c.shop, c.country]));
+    };
     document.querySelectorAll('[data-ent]').forEach(el => el.onclick = () => {
       const v = el.dataset.ent;
       S.ent = S.ent === v ? '' : v; render();
