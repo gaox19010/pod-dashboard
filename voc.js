@@ -24,7 +24,7 @@
   const PRE = '发货前';
   const ENT_LABEL = { '物流商': '五级 · 承运商', '供应商': '五级 · SKU', '客服': '五级 · 客服人员', '客户': '五级 · 店铺', '平台运营': '五级 · 店铺' };
 
-  const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', l2: '', l3: '', tab: 'sup', ent: '', ent2: '' };
+  const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', l2: '', l3: '', tab: 'sup', ent: '', ent2: '', reason: '' };
 
   /* ---------- 实体取键（下钻与明细共用） ---------- */
   function entOf(r, dom) {
@@ -48,9 +48,9 @@
   function calc(rows) {
     const A = {
       typeN: {}, domN: {}, tree: {}, refund: 0, real: 0, actionable: 0, claimable: 0, preship: 0,
-      domReal: {}, domSub: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {}
+      domReal: {}, domSub: {}, domReason: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {}
     };
-    DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; });
+    DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; A.domReason[d] = {}; });
 
     for (const r of rows) {
       const ty = dec('type', r[4]);
@@ -85,6 +85,9 @@
         if (ad === '不可归因') continue;
         A.domReal[ad] = (A.domReal[ad] || 0) + v;
         A.domSub[ad][rs] = (A.domSub[ad][rs] || 0) + v;
+        const rzKey = (ad !== '客服' && dec('dom', r[5]) === ad && dec('l2', r[6])) ? dec('l2', r[6]) : rs;
+        const rz = A.domReason[ad][rzKey] || (A.domReason[ad][rzKey] = { usd: 0, n: 0 });
+        rz.usd += v; rz.n++;
         if (ACT.indexOf(ad) >= 0) A.actionable += v;
         if (ad === '供应商' || ad === '物流商') A.claimable += v;
 
@@ -230,6 +233,8 @@
     const nEnt = enti.reduce((s, x) => s + x[1], 0);
 
     let det = rows.filter(r => dec('type', r[4]) === 'complaint' && dec('dom', r[5]) === dom);
+    // 实体未归集的（Lsaas 订单未导出 / 未匹配）不展示
+    det = det.filter(r => !/未导出|未上传|未匹配|未识别/.test(r[19] || ''));
     if (S.ent2) det = det.filter(r => (r[19] || '') === S.ent2);
     det = det.slice(0, 60);
     const attr = Object.values(A.typeN).reduce((a, b) => a + b, 0);
@@ -293,6 +298,16 @@
     const curAmt = A.domReal[cur] || 0;
     const custAmt = A.domReal['客户'] || 0;
 
+    // 原因构成（当前责任方）
+    const rsn = Object.entries(A.domReason[cur] || {}).sort((a, b) => b[1].usd - a[1].usd)
+      .map(([k, v]) => [k, v.usd, v.n, k]);
+
+    // 跨部门汇总：可干预全量 × 原因
+    const DEPT = { '供应商': '采购 / 供应商管理', '物流商': '物流', '客服': '客服主管', '平台运营': '运营 / 技术' };
+    const sum = [];
+    ACT.forEach(d => Object.entries(A.domReason[d] || {}).forEach(([k, v]) => sum.push([d, k, v.usd, v.n])));
+    sum.sort((a, b) => b[2] - a[2]);
+
     const kp = [
       ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
       ['真实资损', usd(A.real), '已交运后退款，货值与运费沉没', 'loss'],
@@ -314,6 +329,9 @@
     } else if (cur === '供应商') {
       const all = Object.entries(A.sku).sort((a, b) => b[1].usd - a[1].usd);
       const it = all.slice(0, 20);
+      const oos = rows.reduce((s, r) => s + r[13].filter(a => dec('stage', a[1]) === PRE
+        && dec('dom', a[0]) === '供应商' && dec('rsub', a[3]) === '缺货/无货源')
+        .reduce((x, a) => x + a[2], 0), 0);
       entity = `<div class="cd"><div class="cd-h"><h3>SKU 资损归集 TOP 20</h3><span class="u">美元</span>
         <span class="r">共 ${num(all.length)} 个 SKU · 合计 ${usd(curAmt)} · 点击看明细</span></div>
         <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
@@ -331,7 +349,8 @@
             <td class="num">${up ? (v.usd / up).toFixed(1) : '—'}</td></tr>`;
         }).join('')}</tbody></table></div>
         <div class="nt">供应商责任最终落到<b>具体 SKU</b>：这是向工厂对账、改款、改描述的入口。
-          金额按订单明细的<b>实际货值（单价 × 件数）占比</b>分摊，不按件数均分，与真实订单金额一致。</div></div></div>`;
+          金额按订单明细的<b>实际货值（单价 × 件数）占比</b>分摊，不按件数均分，与真实订单金额一致。
+          <b>缺货/无货源 ${usd(oos)}</b>属发货前取消（订单流失，无货值沉没），不计入资损，但仍是备货问题，已保留在板块二客诉中。</div></div></div>`;
     } else if (cur === '客服') {
       const it = Object.entries(A.agent).sort((a, b) => b[1].usd - a[1].usd).slice(0, 15)
         .map(([k, v]) => [agName(k), v.usd, v.n, k, agTeam(k)]);
@@ -353,6 +372,14 @@
 
     let det = rows.filter(r => r[13].some(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur));
     if (S.ent) det = det.filter(r => entOf(r, cur) === S.ent);
+    if (S.reason) det = det.filter(r => {
+      const l2 = dec('l2', r[6]);
+      return r[13].some(a => {
+        if (dec('stage', a[1]) === PRE || dec('dom', a[0]) !== cur) return false;
+        const k = (cur !== '客服' && dec('dom', r[5]) === cur && l2) ? l2 : dec('rsub', a[3]);
+        return k === S.reason;
+      });
+    });
     // 找不到承运商 / 无 SKU 的，不展示
     if (cur === '物流商') det = det.filter(r => dec('carrier', r[17]));
     if (cur === '供应商') det = det.filter(r => (r[18] || '').split(',')[0]);
@@ -390,13 +417,23 @@
         </div>
       </div>
 
+      <div class="cd" style="margin-bottom:14px">
+        <div class="cd-h"><h3>${esc(cur)} · 资损原因构成</h3><span class="u">美元</span>
+          <span class="r">合计 ${usd(curAmt)} · 按金额降序 · 点击看明细</span></div>
+        <div class="cd-b">
+          ${bars(rsn, curAmt, DC[cur], { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
+          <div class="nt">这是「${esc(cur)}」责任下真正要改的东西：每一行是一个具体原因，金额即该原因造成的资损。
+            <b>点一行</b>下方明细会收到该原因，可直接拿去开单/对账。</div>
+        </div>
+      </div>
+
       ${entity}
 
       <div class="cd"><div class="cd-h"><h3>资损明细 · ${esc(cur)}</h3><span class="u">可核查</span>
-        <span class="r">${S.ent ? chipFilter(cur === '客服' ? agName(S.ent) : S.ent, 'data-clr') : ''}金额 TOP ${det.length} · 工单号可反查</span></div>
+        <span class="r">${S.reason ? chipFilter('原因：' + S.reason, 'data-clr') : ''}${S.ent ? chipFilter(cur === '客服' ? agName(S.ent) : S.ent, 'data-clr') : ''}金额 TOP ${det.length} · 工单号可反查</span></div>
         <div class="cd-b" style="padding-top:12px">
         <div class="tw"><table class="tb"><thead><tr>
-          <th>工单号</th><th>退款日期</th><th>${esc(entCol)}</th><th>责任原因</th><th class="num">该单退款</th><th class="num">计入${esc(cur)}</th>
+          <th>工单号</th><th>退款日期</th><th>${esc(entCol)}</th><th>问题大类</th><th>责任原因</th><th class="num">该单退款</th><th class="num">计入${esc(cur)}</th>
         </tr></thead><tbody>${det.map(r => {
           const last = r[13].filter(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur);
           const amt = last.reduce((s, a) => s + a[2], 0);
@@ -404,10 +441,25 @@
           return `<tr><td class="mono">${esc(r[0])}</td>
             <td class="dim">${esc(r[1] || '—')}</td>
             <td class="mono dim">${esc(entVal(r))}</td>
-            <td>${esc(rs || '—')}</td>
+            <td>${esc(dec('l2', r[6]) || '—')}</td>
+            <td class="dim">${esc(rs || '—')}</td>
             <td class="num dim">${usd2(r[2])}</td>
             <td class="num amt loss">${usd2(amt)}</td></tr>`;
         }).join('')}</tbody></table></div></div></div>
+
+      <div class="cd" style="margin-top:14px"><div class="cd-h"><h3>可干预资损 · 原因汇总（跨部门）</h3><span class="u">美元</span>
+        <span class="r">共 ${num(sum.length)} 项原因 · 合计 ${usd(A.actionable)} · 点击切换责任方</span></div>
+        <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
+        <th>责任方</th><th>资损原因</th><th>对接部门</th><th class="num">资损金额</th><th class="num">笔数</th><th class="num">占可干预</th>
+        </tr></thead><tbody>${sum.slice(0, 18).map(([d, k, v, n]) => `<tr data-tab="${esc(d)}" style="cursor:pointer">
+          <td><span class="tg ${d === '供应商' ? 'sup' : d === '物流商' ? 'log' : d === '客服' ? 'cs' : 'ops'}">${esc(d)}</span></td>
+          <td>${esc(k)}</td>
+          <td class="dim">${esc(DEPT[d] || '—')}</td>
+          <td class="num amt loss">${usd2(v)}</td>
+          <td class="num dim">${num(n)}</td>
+          <td class="num dim">${pc(v, A.actionable)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="nt">跨部门只看这张表就够：金额最大的原因在顶部，右边是对接部门。
+          点行可切到该责任方，再看具体承运商 / SKU / 客服人员与逐单明细。</div></div></div>
     </div>`;
   }
 
@@ -424,7 +476,11 @@
     });
     document.querySelectorAll('[data-l2]').forEach(el => el.onclick = () => { S.l2 = el.dataset.l2; S.l3 = ''; S.ent2 = ''; render(); });
     document.querySelectorAll('[data-l3]').forEach(el => el.onclick = () => { S.l3 = el.dataset.l3; render(); });
-    document.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.ent = ''; render(); });
+    document.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.ent = ''; S.reason = ''; render(); });
+    document.querySelectorAll('[data-rsn]').forEach(el => el.onclick = () => {
+      const v = el.dataset.rsn;
+      S.reason = S.reason === v ? '' : v; S.ent = ''; render();
+    });
     document.querySelectorAll('[data-ent]').forEach(el => el.onclick = () => {
       const v = el.dataset.ent;
       S.ent = S.ent === v ? '' : v; render();
@@ -433,7 +489,7 @@
       const v = el.dataset.ent2;
       S.ent2 = S.ent2 === v ? '' : v; render();
     });
-    document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; render(); });
+    document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; S.reason = ''; render(); });
     document.querySelectorAll('[data-clr2]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent2 = ''; render(); });
     document.querySelectorAll('.trs [data-day], .lk[data-day]').forEach(el => el.onclick = () => {
       const d = el.dataset.day;
@@ -480,7 +536,7 @@
 
     $('reset').onclick = () => {
       S.mode = 'month'; S.from = '2026-11-01'; S.to = '2026-11-30';
-      S.shop = 'all'; S.dom = ''; S.l2 = ''; S.l3 = ''; S.tab = 'sup'; S.ent = ''; S.ent2 = '';
+      S.shop = 'all'; S.dom = ''; S.l2 = ''; S.l3 = ''; S.tab = 'sup'; S.ent = ''; S.ent2 = ''; S.reason = '';
       document.querySelectorAll('.seg [data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === 'month'));
       $('shop').value = 'all'; fill(); render();
     };
