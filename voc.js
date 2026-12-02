@@ -17,7 +17,7 @@
   const R = D.rows || [];
   const ALL_FROM = '2026-11-01', ALL_TO = '2026-11-30';
 
-  const S = { mode: 'month', from: ALL_FROM, to: ALL_TO, bucket: 'all', carrier: 'all', agent: 'all', shop: 'all', dom: '供应商侧', skuQ: '', skuSort: 'amt', skuDesc: true, lv1: '' };
+  const S = { mode: 'month', from: ALL_FROM, to: ALL_TO, bucket: 'all', carrier: 'all', agent: 'all', shop: 'all', dom: '供应商侧', skuQ: '', skuSort: 'amt', skuDesc: true, lv1: '', lens: 'all' };
 
   /* ---------- 筛选 ---------- */
   function pick() {
@@ -47,7 +47,8 @@
   function agg(rows) {
     const A = {
       total: 0, totalCount: 0, shipped: 0, shippedCount: 0,
-      bucket: {}, bucketN: {}, sub: {}, subN: {}, carrier: {}, carrierN: {},
+      bucket: {}, bucketN: {}, bucketS: {}, bucketNS: {},
+      sub: {}, subN: {}, carrier: {}, carrierN: {},
       agent: {}, agentN: {}, daily: {}, lv1: {}, lv2: {}, pair: {}, sku: {}, skuN: {},
       cs: { over: 0, overN: 0, late: 0, misuse: 0, dup: 0, refundT: 0, tickets: 0 },
       ratio: { full: 0, half: 0, small: 0 },
@@ -80,6 +81,10 @@
         A.subN[sb] = (A.subN[sb] || 0) + 1;
         A.bucket[big] = (A.bucket[big] || 0) + a;
         A.bucketN[big] = (A.bucketN[big] || 0) + 1;
+        if (sh) {
+          A.bucketS[big] = (A.bucketS[big] || 0) + a;
+          A.bucketNS[big] = (A.bucketNS[big] || 0) + 1;
+        }
       }
 
       if (amt > 0) {
@@ -188,14 +193,24 @@
   }
 
   function renderResp(A) {
-    const items = BK.filter(b => A.bucket[b] > 0).map(b => [b, A.bucket[b], A.bucketN[b]])
+    const useShip = S.lens === 'shipped';
+    const base = useShip ? A.shipped : A.total;
+    const bmap = useShip ? A.bucketS : A.bucket;
+    const nmap = useShip ? A.bucketNS : A.bucketN;
+    const items = BK.filter(b => bmap[b] > 0).map(b => [b, bmap[b], nmap[b]])
       .sort((a, b) => b[1] - a[1]);
     const top = items[0] || ['-', 0, 0];
-    return '<div class="panel"><h2><span class="bar"></span>资损责任构成<span class="n">点条形可只看该责任方 · 合计 ' + money(A.total) + '</span></h2><div class="body">'
-      + barList(items, A.total, n => BKC[n], { onClick: true, selKey: 'bucket' })
-      + '<div class="insight">最大责任方是 <b>' + esc(top[0]) + '</b>，占 ' + pct(top[1], A.total) + '（' + money(top[1]) + ' / ' + num(top[2]) + ' 笔）。'
-      + '已交运后发生的真实货损 <b>' + money(A.shipped) + '</b>，占全部退款 ' + pct(A.shipped, A.total) + '；其余为未发货取消，属订单流失而非货损。</div>'
-      + '</div></div>';
+    const sw = (k, t) => '<button data-lens="' + k + '" class="' + (S.lens === k ? 'on' : '') + '" style="border:0;border-radius:6px;padding:4px 11px;font-size:12px;cursor:pointer;font-weight:600;background:'
+      + (S.lens === k ? 'var(--primary)' : '#f1f5f9') + ';color:' + (S.lens === k ? '#fff' : '#64748b') + '">' + t + '</button>';
+    return '<div class="panel"><h2><span class="bar"></span>资损责任构成'
+      + '<span style="display:flex;gap:5px;margin-left:16px">' + sw('all', '全口径') + sw('shipped', '仅已交运') + '</span>'
+      + '<span class="n">点条形可只看该责任方 · 合计 ' + money(base) + '</span></h2><div class="body">'
+      + barList(items, base, n => BKC[n], { onClick: true, selKey: 'bucket' })
+      + '<div class="insight">当前口径下最大责任方是 <b>' + esc(top[0]) + '</b>，占 ' + pct(top[1], base) + '（' + money(top[1]) + ' / ' + num(top[2]) + ' 笔）。'
+      + (useShip
+        ? '只看已交运后的退款（货值与运费已沉没），这是真正能向供应商、物流商索赔的基数。'
+        : '含未发货取消：全口径下客户侧往往最大，但那部分主要是订单流失而非货损；切到「仅已交运」看真实货损责任。')
+      + '</div></div></div>';
   }
 
   function renderTrend(A) {
@@ -424,6 +439,9 @@
     document.querySelectorAll('[data-dom]').forEach(el => {
       el.onclick = () => { S.dom = el.dataset.dom; render(); };
     });
+    document.querySelectorAll('[data-lens]').forEach(el => {
+      el.onclick = () => { S.lens = el.dataset.lens; render(); };
+    });
   }
 
   /* ---------- 筛选器 ---------- */
@@ -479,7 +497,7 @@
 
     $('reset').onclick = () => {
       S.from = ALL_FROM; S.to = ALL_TO; S.mode = 'month';
-      S.bucket = 'all'; S.carrier = 'all'; S.agent = 'all'; S.shop = 'all'; S.skuQ = ''; S.dom = '供应商侧'; S.lv1 = '';
+      S.bucket = 'all'; S.carrier = 'all'; S.agent = 'all'; S.shop = 'all'; S.skuQ = ''; S.dom = '供应商侧'; S.lv1 = ''; S.lens = 'all';
       document.querySelectorAll('.time-switch [data-mode]').forEach(x => x.classList.toggle('selected', x.dataset.mode === 'month'));
       $('carrier').value = 'all'; $('agent').value = 'all'; $('shop').value = 'all'; $('bucket').value = 'all';
       fillPeriod(); render();
