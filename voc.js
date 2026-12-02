@@ -1,7 +1,10 @@
 (() => {
   'use strict';
   const D = window.VOC_DATA || {}, DX = D.dicts || {}, R = D.rows || [], META = D.meta || {}, SM = D.skuMeta || {};
-  const CN = window.VOC_AGENT_CN || {};
+  // 客服英文昵称 -> 中文名 / 归属组（源：POD 人效表 dashboard-data.js agents[]）
+  const AGENT_CN = { "Glenn": "颜雪纷", "Ives": "饶小金", "Jacob": "廖双蓉", "Jared": "刘国芳", "Coco": "彭丽媛", "Henrietta": "夏伊琴", "Maud": "汪知谨", "Araminta": "王芝颖", "Seven": "宋青青", "Clove": "胡婧", "Jonas": "莫莹羽", "Eudora": "黄婷", "Sierra": "叶娇梅", "Judy": "谭家燕", "Jen": "罗紫怡", "Fann": "肖卫苹", "Camila": "曹翠萍", "Smiling": "吴凡", "Danny": "陈紫婷" };
+  const AGENT_TEAM = { "Glenn": "南昌组", "Ives": "深圳3组", "Jacob": "深圳3组", "Jared": "深圳3组", "Coco": "南昌组", "Henrietta": "南昌组", "Maud": "南昌组", "Araminta": "南昌组", "Seven": "南昌组", "Clove": "南昌组", "Jonas": "深圳3组", "Eudora": "南昌组", "Sierra": "南昌组", "Judy": "深圳3组", "Jen": "南昌组", "Fann": "南昌组", "Camila": "深圳3组", "Smiling": "深圳3组", "Danny": "深圳3组" };
+  const CN = AGENT_CN;
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dec = (d, i) => (i >= 0 && DX[d] && DX[d][i]) || '';
@@ -9,7 +12,8 @@
   const usd2 = v => '$' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const num = v => (Number(v) || 0).toLocaleString('en-US');
   const pc = (a, b) => (b > 0 ? (a / b * 100).toFixed(1) + '%' : '—');
-  const agName = n => (CN[n] ? CN[n] + '（' + n + '）' : n);
+  const agName = n => (CN[n] ? CN[n] : n);
+  const agTeam = n => AGENT_TEAM[n] || '';
 
   const DOMS = ['供应商', '物流商', '客服', '客户', '平台运营'];
   const ACT = ['供应商', '物流商', '客服', '平台运营'];   // 可干预
@@ -221,7 +225,7 @@
           const m = SM[k] || [];
           return [k, v, null, k, (m[0] || '').slice(0, 26)];
         }
-        return [dom === '客服' ? agName(k) : k, v, null, k];
+        return [dom === '客服' ? agName(k) : k, v, null, k, dom === '客服' ? agTeam(k) : ''];
       });
     const nEnt = enti.reduce((s, x) => s + x[1], 0);
 
@@ -330,14 +334,16 @@
           金额按订单明细的<b>实际货值（单价 × 件数）占比</b>分摊，不按件数均分，与真实订单金额一致。</div></div></div>`;
     } else if (cur === '客服') {
       const it = Object.entries(A.agent).sort((a, b) => b[1].usd - a[1].usd).slice(0, 15)
-        .map(([k, v]) => [agName(k), v.usd, v.n, k]);
+        .map(([k, v]) => [agName(k), v.usd, v.n, k, agTeam(k)]);
       entity = `<div class="cd"><div class="cd-h"><h3>客服人员让利归集</h3><span class="u">美元</span>
         <span class="r">合计 ${usd(curAmt)} · 点击看明细</span></div><div class="cd-b">
         ${bars(it, curAmt, '#6d28d9', { money: true, attr: 'data-ent', hl: S.ent })}
         <div class="nt">政策外让利＝客户自身原因（买错尺码、改主意、以差评施压）却给了 100% 全额退款，
           按政策只需安抚 ${META.policy_max}%，超出部分记在客服。
           <b>口径差异：</b>这 ${usd(curAmt)} 来自退款工单，与板块二的客服服务投诉（${num(A.domN['客服'] || 0)} 单）<b>不是同一批</b>——
-          前者是钱（多退了），后者是态度与时效（没退钱）。</div></div></div>`;
+          前者是钱（多退了），后者是态度与时效（没退钱）。
+          <b>中文名来源：</b>POD 人效表（agents）：已维护 ${Object.keys(AGENT_CN).length} 人；
+          其余昵称不在人效表中（其他组/组长/系统账号），保留英文原值。</div></div></div>`;
     } else {
       const it = Object.entries(A.domSub[cur] || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, null, k]);
       entity = `<div class="cd"><div class="cd-h"><h3>${esc(cur)} · 资损构成</h3><span class="u">美元</span>
@@ -355,7 +361,8 @@
     const entCol = { '物流商': '承运商', '供应商': 'SKU', '客服': '客服人员', '客户': '店铺', '平台运营': '店铺' }[cur] || '实体';
     const entVal = r => {
       const v = entOf(r, cur);
-      return cur === '客服' ? agName(v) : (v || '—');
+      if (cur === '客服') return agName(v) + (agTeam(v) ? ' · ' + agTeam(v) : '');
+      return v || '—';
     };
 
     return `<div class="sec" id="s3">
