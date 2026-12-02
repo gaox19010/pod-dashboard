@@ -497,6 +497,69 @@
     }
 
     window.__CLAIM = claimCsv;
+
+    // 供应商对账单（只列可理赔，按 SKU 分组）
+    let supCard = '', supCsv = [];
+    if (cur === '供应商') {
+      const lines = [];
+      detAll.forEach(r => {
+        const last = r[13].filter(a => dec('stage', a[3]) !== PRE && dec('dom', a[0]) === '供应商');
+        if (!last.length) return;
+        const supAmt = last.reduce((s, a) => s + a[4], 0);
+        const l2 = dec('l2', last[0][1]), l3 = dec('l3', last[0][2]);
+        if (!CLAIM.has(l3)) return;
+        const tTot = r[2] || 0;
+        const scale = tTot > 0 ? supAmt / tTot : 1;
+        const sl = r[20] || [];
+        const push = (sku, amt) => {
+          const m = SM[sku] || [];
+          lines.push({
+            sku: sku || '未匹配SKU', name: m[0] || '', shop: (m[1] || '').replace(' -pod', ''),
+            up: Number(m[2]) || 0, tid: r[0], date: r[1] || '', l2, l3,
+            oid: r[23] || '', tAmt: tTot, amt
+          });
+        };
+        if (sl.length) sl.forEach(([sku, amt]) => push(sku, amt * scale));
+        else push((r[18] || '').split(',')[0], supAmt);
+      });
+      supCsv = lines.sort((a, b) => a.sku.localeCompare(b.sku) || b.amt - a.amt);
+      const byS = {};
+      supCsv.forEach(x => (byS[x.sku] = byS[x.sku] || []).push(x));
+      const sOrder = Object.keys(byS).sort((a, b) =>
+        byS[b].reduce((s, x) => s + x.amt, 0) - byS[a].reduce((s, x) => s + x.amt, 0));
+      const total = supCsv.reduce((s, x) => s + x.amt, 0);
+      let sn = 0;
+      const body = sOrder.map(sku => {
+        const list = byS[sku];
+        const sum = list.reduce((s, x) => s + x.amt, 0);
+        const nm = list[0].name || '—';
+        const up = list[0].up;
+        let html = `<tr class="grp"><td colspan="7">${esc(sku)} · ${esc(nm.slice(0, 34))}
+          · ${list.length} 笔 · 小计 <b>${usd2(sum)}</b>
+          ${up ? `<span class="qty">≈ ${(sum / up).toFixed(1)} 件</span>` : ''}</td></tr>`;
+        for (const x of list) {
+          if (sn >= 200) break;
+          sn++;
+          html += `<tr><td class="mono dim">${esc(x.tid)}</td>
+            <td class="dim">${esc(x.date)}</td>
+            <td>${esc(x.l2)}</td>
+            <td class="dim">${esc(x.l3)}</td>
+            <td class="mono dim">${esc(x.oid.slice(0, 24) || '—')}</td>
+            <td class="num dim">${usd2(x.tAmt)}</td>
+            <td class="num amt loss">${usd2(x.amt)}</td></tr>`;
+        }
+        return html;
+      }).join('');
+      supCard = `<div class="cd" style="margin-bottom:14px"><div class="cd-h"><h3>供应商对账单</h3><span class="u">可直接导出</span>
+        <span class="r">${num(sOrder.length)} 个 SKU · ${num(supCsv.length)} 笔 · 合计 ${usd2(total)}
+        <button class="btn-x" id="expSup">导出 CSV</button></span></div>
+        <div class="cd-b" style="padding-top:12px"><div class="tw" style="max-height:520px"><table class="tb"><thead><tr>
+          <th>工单号</th><th>退款日期</th><th>问题大类</th><th>具体原因</th><th>订单号</th><th class="num">该单退款</th><th class="num">本 SKU 计入</th>
+        </tr></thead><tbody>${body}</tbody></table></div>
+        <div class="nt">只列<b>可理赔</b>的客观缺陷（主观预期、无法指向缺陷不进对账单），按 SKU 分组、组内金额降序。
+          一笔退款含多个 SKU 时按<b>实际货值（单价×件数）</b>分摊。导出跟随当前筛选。</div></div></div>`;
+    }
+    window.__SUP = supCsv;
     const entCol = { '物流商': '承运商', '供应商': 'SKU', '客服': '客服人员', '客户': '店铺', '平台运营': '店铺' }[cur] || '实体';
     const entVal = r => {
       const v = entOf(r, cur);
@@ -562,6 +625,7 @@
       ${entity}
 
       ${claimCard}
+      ${supCard}
 
       <div class="cd"><div class="cd-h"><h3>资损明细 · ${esc(cur)}</h3><span class="u">可核查</span>
         <span class="r">${S.reason ? chipFilter('原因：' + S.reason, 'data-clr') : ''}${S.ent ? chipFilter(cur === '客服' ? agName(S.ent) : S.ent, 'data-clr') : ''}金额 TOP ${det.length} · 工单号可反查</span></div>
@@ -626,6 +690,14 @@
       S.type = S.type === v ? '' : v; render();
     });
     document.querySelectorAll('[data-clr-t]').forEach(el => el.onclick = e => { e.stopPropagation(); S.type = ''; render(); });
+    const bx2 = $('expSup');
+    if (bx2) bx2.onclick = () => {
+      if (!window.__SUP || !window.__SUP.length) return;
+      const head = ['SKU', '商品名称', '店铺', '工单号', '退款日期', '问题大类', '具体原因', '订单号', '该单退款USD', '本SKU计入USD', '参考单价USD', '约件数'];
+      downloadCSV('POD_供应商对账单_' + S.from + '_' + S.to + '.csv', head,
+        window.__SUP.map(x => [x.sku, x.name, x.shop, x.tid, x.date, x.l2, x.l3, x.oid,
+          x.tAmt.toFixed(2), x.amt.toFixed(2), x.up ? x.up.toFixed(2) : '', x.up ? (x.amt / x.up).toFixed(1) : '']));
+    };
     const bx = $('expClaim');
     if (bx) bx.onclick = () => {
       if (!window.__CLAIM || !window.__CLAIM.length) return;
