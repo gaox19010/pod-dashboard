@@ -1,0 +1,39 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>POD 客户之声 VOC</title>
+<link rel="stylesheet" href="dashboard.css"><link rel="stylesheet" href="voc.css"></head><body>
+<aside><div class="brand">POD <span>数据中心</span></div><p>客服运营 · 质量改进</p>
+<nav>
+  <a href="index.html?tab=team">团队数据看板</a>
+  <a href="index.html?tab=agent">客服数据看板</a>
+  <a href="index.html?tab=qc">质检数据看板</a>
+  <a href="voc.html" class="on">客户之声 VOC</a>
+</nav>
+<a class="old" href="index.html">← 返回总看板</a></aside>
+
+<main>
+<header><div><small>POD / VOICE OF CUSTOMER</small><h1>客户之声 VOC</h1>
+<p>从客户原话到资损追责：问题是什么、谁的责任、损失多少钱</p></div>
+<span class="badge" id="badge">加载中…</span></header>
+
+<section class="filters">
+  <div class="time-switch" role="group" aria-label="时间维度">
+    <button data-mode="month" class="selected">月度</button>
+    <button data-mode="week">周度</button>
+    <button data-mode="custom">自定义</button>
+  </div>
+  <label id="periodLabel">统计周期<select id="period"></select></label>
+  <label id="customWrap" hidden>自定义区间
+    <span style="display:flex;gap:6px;align-items:center"><input type="date" id="start"><span style="color:#94a3b8">~</span><input type="date" id="end"></span>
+  </label>
+  <label>责任方<select id="bucket"></select></label>
+  <label>物流商<select id="carrier"></select></label>
+  <label>客服<select id="agent"></select></label>
+  <label>店铺<select id="shop"></select></label>
+  <button id="reset">重置筛选</button>
+</section>
+
+<div id="content"></div>
+<footer>资损＝退款登记金额（元），不含运费沉没与差评损失。多责任前缀按均分拆分；SKU 金额按单据均分。真实货损＝已交运后退款。客服首响口径：每日 10:00–19:00 计 9 营业小时。</footer>
+</main>
+
+<script src="voc-data.js"></script><script src="voc.js"></script></body></html>
