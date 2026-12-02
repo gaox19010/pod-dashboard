@@ -225,3 +225,5 @@ nav a::after{content:"→";margin-left:auto;font-size:12px;opacity:.5}
 @media(max-width:1000px){.l3box .bl{grid-template-columns:1fr}}
 .l3box .bl .r{grid-template-columns:150px 1fr 100px;gap:9px}
 .l3box .bl .nm{text-align:left}
+.nt .ok{color:#0f766e;font-weight:600}
+.nt .pend{color:#b45309;font-weight:600}

@@ -31,7 +31,7 @@
   const CLAIM = new Set([
     '缝制缺陷', '配件缺陷', '印刷缺陷', '宣传工艺不符', '污渍', '异味',
     '发错款/错码', '漏发/少件', '错发替换款', '图案内容不符', '与尺码表不符', '耐用性',
-    '无货源', '延迟发货'
+    '尺码偏差>3cm', '无货源', '延迟发货'
   ]);
 
   /* ---------- 实体取键（下钻与明细共用） ---------- */
@@ -466,6 +466,14 @@
             <div class="grp-h no">不可理赔 · 客户主观预期 <b>${usd(noAmt)}</b>
               <span>手感 / 厚薄 / 版型 / 色差 / 无法指向缺陷——没有客观依据，工厂不会认</span></div>
             ${bars(rNo, noAmt, '#94a3b8', { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
+            <div class="nt" style="margin-top:12px">
+              <b>判定原则：客观可举证才可理赔。</b>
+              成分不符需成分检测报告、颜色色差需色卡对比、手感厚薄属主观——目前均无凭证，暂列不可理赔。
+              <b>尺码：</b>「与尺码表不符」是实测对比，可理赔；「偏大 / 偏小」无实测数据，不可理赔。
+              ${META.size_measure_ready
+                ? `<span class="ok">尺码实测已接入 ${num(META.size_measure_n)} 条，自动按 ±3cm 切分。</span>`
+                : `<span class="pend">尺码实测字段已预留（±3cm 阈值），退货仓数据接入后自动切分为「偏差&gt;3cm（可理赔）/ ≤3cm（公差内）」，当前按未实测处理。</span>`}
+            </div>
           ` : bars(mk(o => o.claim + o.noclaim), curAmt, DC[cur], { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
           ${S.reason && l3i.length ? `<div class="l3box">
             <div class="ch">${esc(S.reason)} · 具体原因（三级）<span class="hint">点一行下方明细会收到该原因</span></div>
