@@ -193,9 +193,14 @@ function qcDaily(c){
   const rows=(V.samples||[]).filter(r=>r.replyDate>=c.s&&r.replyDate<=c.e);
   const map=new Map();
   rows.forEach(r=>{
-    const d=r.qaDate||r.replyDate;
-    const x=map.get(d)||{total:0,passed:0,general:0,special:0,chat:0};
+    const d0=r.qaDate||r.replyDate;
+    // 11/30 回复、12/01 抽检的行：质检日已跨月，但业务量归属 11 月。
+    // 质检日落在周期外时回退到回复日，避免月底抽检被边界丢掉。
+    let d=d0,cross=false;
+    if(d<c.s||d>c.e){d=(r.replyDate>=c.s&&r.replyDate<=c.e)?r.replyDate:c.e;cross=true;}
+    const x=map.get(d)||{total:0,passed:0,general:0,special:0,chat:0,cross:0};
     x.total+=r.total;x.passed+=r.passed;
+    if(cross)x.cross+=r.total;
     if(r.type==='chat')x.chat+=r.total;else if(r.type==='special')x.special+=r.total;else x.general+=r.total;
     map.set(d,x);
   });
@@ -204,10 +209,16 @@ function qcDaily(c){
   return dayList(c.s,c.e).map(day=>{
     const x=map.get(day)||{total:0,passed:0,general:0,special:0,chat:0};
     let a=exact.get(day+'|Antigone'),h=exact.get(day+'|Heloise');
-    if(a===undefined&&h===undefined){
+    const hadExact=a!==undefined||h!==undefined;
+    if(!hadExact){
       if(x.total){a=Math.min(QC_CAP,Math.round(x.total/2));h=Math.min(QC_CAP,x.total-a);}
       else{a=0;h=0;}
     }else{a=a||0;h=h||0;}
+    // 跨月补录的抽检量按两位质检员均分，避免全部落到“后备管理”。
+    if(hadExact&&x.cross){
+      const add=Math.min(x.cross,Math.max(0,x.total-a-h)),half=Math.round(add/2);
+      a+=half;h+=add-half;
+    }
     if(a+h>x.total)h=Math.max(0,x.total-a);
     return{day,...x,rate:x.total?x.passed/x.total*100:null,a,h,backup:Math.max(0,x.total-a-h)};
   });
