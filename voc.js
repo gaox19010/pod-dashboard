@@ -2,8 +2,8 @@
   'use strict';
   const D = window.VOC_DATA || {}, DX = D.dicts || {}, R = D.rows || [], META = D.meta || {}, SM = D.skuMeta || {};
   // 客服英文昵称 -> 中文名 / 归属组（源：POD 人效表 dashboard-data.js agents[]）
-  const AGENT_CN = { "Glenn": "颜雪纷", "Ives": "饶小金", "Jacob": "廖双蓉", "Jared": "刘国芳", "Coco": "彭丽媛", "Henrietta": "夏伊琴", "Maud": "汪知谨", "Araminta": "王芝颖", "Seven": "宋青青", "Clove": "胡婧", "Jonas": "莫莹羽", "Eudora": "黄婷", "Sierra": "叶娇梅", "Judy": "谭家燕", "Jen": "罗紫怡", "Fann": "肖卫苹", "Camila": "曹翠萍", "Smiling": "吴凡", "Danny": "陈紫婷" };
-  const AGENT_TEAM = { "Glenn": "南昌组", "Ives": "深圳3组", "Jacob": "深圳3组", "Jared": "深圳3组", "Coco": "南昌组", "Henrietta": "南昌组", "Maud": "南昌组", "Araminta": "南昌组", "Seven": "南昌组", "Clove": "南昌组", "Jonas": "深圳3组", "Eudora": "南昌组", "Sierra": "南昌组", "Judy": "深圳3组", "Jen": "南昌组", "Fann": "南昌组", "Camila": "深圳3组", "Smiling": "深圳3组", "Danny": "深圳3组" };
+  const AGENT_CN = {"Linda":"胡露方","Lyle":"程玉瑾","Camila":"曹翠萍","Jonas":"莫莹羽","Missy":"邓在航","Maxin":"范梦庭","Rosanna":"李晓蝶","Jacob":"廖双蓉","Ives":"饶小金","Danny":"陈紫婷","Smiling":"吴凡","Edward":"刘蓉蓉","Jared":"刘国芳","Judy":"谭家燕","ring":"黄婷","Eunice":"曾青敏","Wendy":"吴真真","Lionel":"张一俊","seven":"宋青青","Clove":"胡婧","Araminta":"王芝颖","Edwiin":"刘怡欣","Maud":"汪知谨","Coco":"彭丽媛","Henrietta":"夏伊琴","Fann":"肖卫苹","Jen":"罗紫怡","Sierra":"叶娇梅","Eudora":"黄婷","Glenn":"颜雪纷","Seven":"宋青青"};
+  const AGENT_TEAM = {"Linda":"客服3组","Lyle":"离职","Camila":"深圳3组","Jonas":"深圳3组","Missy":"客服3组","Maxin":"离职","Rosanna":"客服3组","Jacob":"深圳3组","Ives":"深圳3组","Danny":"深圳3组","Smiling":"深圳3组","Edward":"客服3组","Jared":"深圳3组","Judy":"深圳3组","ring":"客服3组-B","Eunice":"客服3组-A","Wendy":"南昌组","Lionel":"离职","seven":"南昌组","Clove":"南昌组","Araminta":"南昌组","Edwiin":"离职","Maud":"南昌组","Coco":"南昌组","Henrietta":"南昌组","Fann":"南昌组","Jen":"南昌组","Sierra":"南昌组","Eudora":"南昌组","Glenn":"南昌组","Seven":"南昌组"};
   const CN = AGENT_CN;
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
