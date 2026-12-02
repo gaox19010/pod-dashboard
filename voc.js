@@ -78,8 +78,7 @@
 
         if (ad === '物流商') {
           logHit = true;
-          const ck = car || dec('logent', r[21]) || '订单未匹配';
-          const o = A.carrier[ck] || (A.carrier[ck] = { usd: 0, n: 0 }); o.usd += v; o.n++;
+          if (car) { const o = A.carrier[car] || (A.carrier[car] = { usd: 0, n: 0 }); o.usd += v; o.n++; }
         }
         if (ad === '供应商') {
           if (sl.length) {
@@ -156,8 +155,8 @@
     const cos = Object.entries(A.countryN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, v, null, k]);
     const comp = A.typeN['complaint'] || 0;
     const kp = [
-      ['已归因工单', num(tot), `全部来信 ${num(META.ticket_total)} 单 · 覆盖率 ${META.coverage}%`, ''],
-      ['客诉工单', num(comp), `占已归因 ${pc(comp, tot)} · 占 11 月订单 ${pc(comp, META.nov_orders || 0)}`, 'acc'],
+      ['已归因工单', num(tot), `POD 来信 ${num(META.ticket_total)} 单 · 覆盖率 ${META.coverage}%`, ''],
+      ['客诉工单', num(comp), `占已归因 ${pc(comp, tot)} · 占 11 月 POD 订单 ${pc(comp, META.nov_orders || 0)}`, 'acc'],
       ['咨询工单', num(A.typeN['inquiry'] || 0), '仅询问进度或政策，未表达不满', ''],
       ['服务请求', num(A.typeN['request'] || 0), '改地址、取消、改单等履约前操作', ''],
     ];
@@ -204,16 +203,16 @@
     const l4i = Object.entries(n3.l4).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, null, k]);
 
     const isSku = dom === '供应商';
-    const enti = Object.entries(n2.ent || n3.ent).sort((a, b) => {
-      const GAP = /未导出|未上传|未匹配|未识别/;
-      return (GAP.test(a[0]) - GAP.test(b[0])) || (b[1] - a[1]);
-    }).slice(0, 16).map(([k, v]) => {
+    const enti = Object.entries(n2.ent || n3.ent)
+      .filter(([k]) => !/未导出|未上传|未匹配|未识别/.test(k))
+      .sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k, v]) => {
       if (isSku && k !== '未识别') {
         const m = SM[k] || [];
         return [k, v, null, k, (m[0] || '').slice(0, 26)];
       }
       return [k, v, null, k];
     });
+    const nEnt = enti.reduce((s, x) => s + x[1], 0);
     const GAPRE = /未导出|未上传|未匹配|未识别/;
 
     const det = rows.filter(r => dec('type', r[4]) === 'complaint' && dec('dom', r[5]) === dom).slice(0, 40);
@@ -247,8 +246,8 @@
             <div><div class="ch">四级 · 具体表现</div>${bars(l4i, n3.n, '#a9c1f0')}</div>
           </div>
           <div class="entbox">
-            <div class="ch">${esc(ENT_LABEL[dom] || '五级 · 实体')}<span class="hint">—— 当前「${esc(curL2 || '全部')}」下的实体分布，这一层才是要对接的人/货/公司</span></div>
-            ${bars(enti, n2.n, n => GAPRE.test(n) ? '#cbd5e1' : '#475569')}
+            <div class="ch">${esc(ENT_LABEL[dom] || '五级 · 实体')}<span class="hint">—— 当前「${esc(curL2 || '全部')}」下的实体分布，按件数降序</span></div>
+            ${bars(enti, nEnt, '#475569')}
           </div>
         </div>
       </div>
@@ -286,20 +285,16 @@
 
     let entity = '';
     if (cur === '物流商') {
-      const GAP = /未导出|未上传|未匹配/;
-      const it = Object.entries(A.carrier).sort((a, b) => (GAP.test(a[0]) - GAP.test(b[0])) || (b[1].usd - a[1].usd))
+      const it = Object.entries(A.carrier).sort((a, b) => b[1].usd - a[1].usd)
         .map(([k, v]) => [k, v.usd, v.n, k]);
-      const gaps = it.filter(x => GAP.test(x[0]));
-      const gapUsd = gaps.reduce((s, x) => s + x[1], 0);
-      const gapTxt = gaps.length
-        ? `${usd(gapUsd)}（${pc(gapUsd, curAmt)}）未归到承运商：Lsaas 订单不在马帮 POD 导出范围，补导即可归集；已匹配未上传单号的需催承运商回传`
-        : '无';
+      const known = it.reduce((s, x) => s + x[1], 0);
+      const missPct = curAmt ? (1 - known / curAmt) * 100 : 0;
       entity = `<div class="cd"><div class="cd-h"><h3>承运商资损归集</h3><span class="u">美元</span>
-        <span class="r">${num(A.carTk)} / ${num(A.carTk + A.carMiss)} 单可定位承运商</span></div><div class="cd-b">
-        ${bars(it, curAmt, n => GAP.test(n) ? '#cbd5e1' : '#b45309', { money: true })}
-        <div class="nt">物流商责任最终落到<b>具体承运商</b>，每一行都是可发起索赔的主体。
-          承运商按运单号确定：优先用订单承运商，订单缺失时从客户或客服正文里抓运单号精确匹配马帮运单库（51.4 万个单号）。
-          灰色行<b>不可索赔</b>：${esc(gapTxt)}。</div></div></div>`;
+        <span class="r">可归集 ${usd(known)} / ${usd(curAmt)} · 按金额降序</span></div><div class="cd-b">
+        ${bars(it, known, '#b45309', { money: true })}
+        <div class="nt">物流商责任最终落到<b>具体承运商</b>，每一行都是可发起索赔的主体，按资损金额从高到低排序。
+          承运商按运单号确定：优先用订单承运商，订单缺失时从客户或客服正文里抓运单号匹配马帮运单库。
+          另有 <b>${usd(curAmt - known)}（${missPct.toFixed(1)}%）</b>找不到承运商，不入图，需补单号后才能索赔。</div></div></div>`;
     } else if (cur === '供应商') {
       const all = Object.entries(A.sku).sort((a, b) => b[1].usd - a[1].usd);
       const it = all.slice(0, 20);
@@ -377,7 +372,7 @@
         <span class="r">金额 TOP ${det.length} · 工单号可反查</span></div>
         <div class="cd-b" style="padding-top:12px">
         <div class="tw"><table class="tb"><thead><tr>
-          <th>工单号</th><th>退款日期</th><th>${esc(entCol)}</th><th>责任原因</th><th class="num">资损金额</th>
+          <th>工单号</th><th>退款日期</th><th>${esc(entCol)}</th><th>责任原因</th><th class="num">该单退款</th><th class="num">计入${esc(cur)}</th>
         </tr></thead><tbody>${det.map(r => {
           const last = r[13].filter(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur);
           const amt = last.reduce((s, a) => s + a[2], 0);
@@ -386,6 +381,7 @@
             <td class="dim">${esc(r[1] || '—')}</td>
             <td class="mono dim">${esc(entVal(r))}</td>
             <td>${esc(rs || '—')}</td>
+            <td class="num dim">${usd2(r[2])}</td>
             <td class="num amt loss">${usd2(amt)}</td></tr>`;
         }).join('')}</tbody></table></div></div></div>
     </div>`;
@@ -396,8 +392,8 @@
     const rows = pick();
     const A = calc(rows);
     $('content').innerHTML = sec1(A) + sec2(A, rows) + sec3(A, rows) +
-      `<div class="nt" style="margin-bottom:28px">数据周期 ${S.from} ~ ${S.to}｜汇率 1 USD = ${META.usd_rate} CNY｜
-        归因覆盖 ${META.coverage}%（${num(META.attributed)} / ${num(META.ticket_total)} 工单）｜生成于 ${META.generated}</div>`;
+      `<div class="nt" style="margin-bottom:28px">POD 口径（已剔除 Lsaas 等非 POD 工单 ${num(META.lsaas_excluded || 0)} 单）｜数据周期 ${S.from} ~ ${S.to}｜
+        金额单位 USD（退款登记表为订单原币，已按币种折算）｜归因覆盖 ${META.coverage}%（${num(META.attributed)} / ${num(META.ticket_total)} 工单）｜生成于 ${META.generated}</div>`;
 
     document.querySelectorAll('[data-dom]').forEach(el => el.onclick = () => {
       S.dom = el.dataset.dom; S.l2 = ''; S.l3 = ''; render();
