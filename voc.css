@@ -210,3 +210,18 @@ nav a::after{content:"→";margin-left:auto;font-size:12px;opacity:.5}
 .tb tbody tr[data-ent]{cursor:pointer}
 .tb tbody tr[data-ent]:hover td{background:#f2f6fd}
 .tb tbody tr.on td{background:var(--accbg)!important;box-shadow:inset 0 0 0 1px #cfdcf7}
+
+/* 可理赔 / 不可理赔 分组 */
+.grp-h{display:flex;align-items:baseline;gap:10px;font-size:12px;font-weight:700;margin:4px 0 9px;padding-bottom:7px;border-bottom:1px solid var(--line2)}
+.grp-h.ok{color:#b91c1c}
+.grp-h.no{color:var(--mut);margin-top:22px}
+.grp-h b{font-size:15px;font-variant-numeric:tabular-nums}
+.grp-h span{font-weight:400;font-size:11px;color:var(--dim)}
+.l3box{margin-top:18px;padding-top:14px;border-top:1px dashed var(--line)}
+.l3box .ch{font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.6px;margin-bottom:10px;
+  display:flex;align-items:center;gap:9px}
+.l3box .ch .hint{font-weight:500;font-size:10.5px;background:#f3f6fb;padding:2px 8px;border-radius:5px;letter-spacing:0}
+.l3box .bl{grid-template-columns:1fr 1fr;column-gap:26px;row-gap:5px}
+@media(max-width:1000px){.l3box .bl{grid-template-columns:1fr}}
+.l3box .bl .r{grid-template-columns:150px 1fr 100px;gap:9px}
+.l3box .bl .nm{text-align:left}

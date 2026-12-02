@@ -24,7 +24,15 @@
   const PRE = '发货前';
   const ENT_LABEL = { '物流商': '五级 · 承运商', '供应商': '五级 · SKU', '客服': '五级 · 客服人员', '客户': '五级 · 店铺', '平台运营': '五级 · 店铺' };
 
-  const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', l2: '', l3: '', tab: 'sup', ent: '', ent2: '', reason: '' };
+  const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', l2: '', l3: '', tab: 'sup', ent: '', ent2: '', reason: '', type: '', l3r: '' };
+
+  // 供应商可理赔：必须是客观缺陷（可拍照/可实测/可对版）
+  // 不可理赔：主观预期（手感/厚薄/版型/色差）与无法指向缺陷
+  const CLAIM = new Set([
+    '缝制缺陷', '配件缺陷', '印刷缺陷', '宣传工艺不符', '污渍', '异味',
+    '发错款/错码', '漏发/少件', '错发替换款', '图案内容不符', '与尺码表不符', '耐用性',
+    '无货源', '延迟发货'
+  ]);
 
   /* ---------- 实体取键（下钻与明细共用） ---------- */
   function entOf(r, dom) {
@@ -48,7 +56,8 @@
   function calc(rows) {
     const A = {
       typeN: {}, domN: {}, tree: {}, refund: 0, real: 0, actionable: 0, claimable: 0, preship: 0,
-      domReal: {}, domSub: {}, domReason: {}, domReason3: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {}
+      domReal: {}, domSub: {}, domReason: {}, domReason3: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {},
+      supClaim: 0, supNoClaim: 0
     };
     DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; A.domReason[d] = {}; A.domReason3[d] = {}; });
 
@@ -91,7 +100,11 @@
         const rz3 = A.domReason3[ad][al3] || (A.domReason3[ad][al3] = { usd: 0, n: 0, l2: al2 });
         rz3.usd += v; rz3.n++;
         if (ACT.indexOf(ad) >= 0) A.actionable += v;
-        if (ad === '供应商' || ad === '物流商') A.claimable += v;
+        if (ad === '供应商') {
+          if (CLAIM.has(al3)) { A.supClaim += v; A.claimable += v; }
+          else { A.supNoClaim += v; }
+        }
+        if (ad === '物流商') A.claimable += v;
 
         if (ad === '物流商' && car) {
           const o = A.carrier[car] || (A.carrier[car] = { usd: 0, n: 0 }); o.usd += v; o.n++;
@@ -173,6 +186,10 @@
     const shops = Object.entries(A.shopN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k.replace(' -pod', ''), v, null, k]);
     const cos = Object.entries(A.countryN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, v, null, k]);
     const comp = A.typeN['complaint'] || 0;
+    let det1 = [];
+    if (S.type) {
+      det1 = rows.filter(r => S.type === 'none' ? !dec('type', r[4]) : dec('type', r[4]) === S.type).slice(0, 80);
+    }
     const kp = [
       ['系统工单总量', num(tot), `客户来信 ${num(META.mail_ticket_total)} 个工单号 · 团队处理量 ${num(META.team_workload)} 人次`, ''],
       ['已归因工单', num(attr), `占系统工单 ${pc(attr, tot)} · 未归因 ${num(unattr)} 单`, 'acc'],
@@ -187,11 +204,25 @@
 
       <div class="cd" style="margin-bottom:14px">
         <div class="cd-h"><h3>诉求性质构成</h3><span class="u">工单数</span><span class="r">合计 ${num(tot)} 单</span></div>
-        <div class="cd-b">${bars(items, tot, n => TCOL[n] || '#94a3b8')}
+        <div class="cd-b">${bars(items, tot, n => TCOL[n] || '#94a3b8', { attr: 'data-type', hl: S.type })}
           <div class="nt"><b>工单口径对齐：</b>系统工单 ${num(tot)} 个 = 客户来信归并 ${num(META.mail_ticket_total)} 个工单号 + 少量仅退款登记单。
             团队看板的「回邮工单量 ${num(META.team_workload)}」是按处理人次累计（同一工单多次跟进会重复计），所以比工单数大。
-            <b>未归因</b>为规则与模型都还没判定的工单，单列不混入客诉。</div></div>
+            <b>未归因</b>为规则与模型都还没判定的工单，单列不混入客诉。<b>点任一行看该类工单明细。</b></div></div>
       </div>
+
+      ${S.type ? `<div class="cd" style="margin-bottom:14px">
+        <div class="cd-h"><h3>工单明细 · ${S.type === 'none' ? '未归因' : esc(TYPES[S.type] || S.type)}</h3><span class="u">可核查</span>
+          <span class="r">${chipFilter(S.type === 'none' ? '未归因' : (TYPES[S.type] || S.type), 'data-clr-t')}显示 ${det1.length} 条</span></div>
+        <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
+          <th>工单号</th><th>日期</th><th>店铺</th><th>国家</th><th>五级实体</th><th>客户原话</th>
+        </tr></thead><tbody>${det1.map(r => `<tr>
+          <td class="mono">${esc(r[0])}</td>
+          <td class="dim">${esc(r[1] || '—')}</td>
+          <td class="dim">${esc(dec('shop', r[11]).replace(' -pod', '') || '—')}</td>
+          <td class="dim">${esc(dec('country', r[10]) || '—')}</td>
+          <td class="mono dim">${esc(r[19] || '—')}</td>
+          <td style="max-width:420px;font-size:11.5px;color:var(--mut)">${esc((r[14] || '').slice(0, 110))}</td>
+        </tr>`).join('')}</tbody></table></div></div></div>` : ''}
 
       <div class="cd" style="margin-bottom:14px">
         <div class="cd-h"><h3>客诉量日趋势</h3><span class="u">客诉件数</span>
@@ -300,9 +331,22 @@
     const curAmt = A.domReal[cur] || 0;
     const custAmt = A.domReal['客户'] || 0;
 
-    // 原因构成（当前责任方）
-    const rsn = Object.entries(A.domReason[cur] || {}).sort((a, b) => b[1].usd - a[1].usd)
-      .map(([k, v]) => [k, v.usd, v.n, k]);
+    // 原因构成（当前责任方）+ 可理赔拆分 + L3 下钻
+    const r3 = A.domReason3[cur] || {};
+    const l2agg = {};
+    Object.entries(r3).forEach(([l3, v]) => {
+      const o = l2agg[v.l2] || (l2agg[v.l2] = { claim: 0, noclaim: 0, n: 0 });
+      if (CLAIM.has(l3)) o.claim += v.usd; else o.noclaim += v.usd;
+      o.n += v.n;
+    });
+    const mk = pick => Object.entries(l2agg).filter(([, o]) => pick(o) > 0)
+      .sort((a, b) => pick(b[1]) - pick(a[1]))
+      .map(([k, o]) => [k, pick(o), o.n, k]);
+    const rClaim = mk(o => o.claim), rNo = mk(o => o.noclaim);
+    const claimAmt = rClaim.reduce((s, x) => s + x[1], 0);
+    const noAmt = rNo.reduce((s, x) => s + x[1], 0);
+    const l3i = S.reason ? Object.entries(r3).filter(([, v]) => v.l2 === S.reason)
+      .sort((a, b) => b[1].usd - a[1].usd).map(([k, v]) => [k, v.usd, v.n, k]) : [];
 
     // 跨部门汇总：可干预全量 × 原因
     const DEPT = { '供应商': '采购 / 供应商管理', '物流商': '物流', '客服': '客服主管', '平台运营': '运营 / 技术' };
@@ -314,7 +358,7 @@
       ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
       ['真实资损', usd(A.real), '已交运后退款，货值与运费沉没', 'loss'],
       ['可干预资损', usd(A.actionable), '供应商 + 物流商 + 客服 + 平台运营', 'loss'],
-      ['可追偿金额', usd(A.claimable), '供应商 + 物流商，可对外索赔', 'acc'],
+      ['可追偿金额', usd(A.claimable), `供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}`, 'acc'],
     ];
 
     let entity = '';
@@ -365,16 +409,15 @@
           另有<b>政策外让利 ${usd((D.cs_special || {}).concede_usd || 0)}（${num((D.cs_special || {}).concede_tickets || 0)} 单）</b>——
           客户自身原因却给了 100% 全额退款、超出 ${META.policy_max}% 安抚上限的部分，作为管理尺度指标单列，不挂到个人头上。</div></div></div>`;
     } else {
-      const it = Object.entries(A.domSub[cur] || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, null, k]);
-      entity = `<div class="cd"><div class="cd-h"><h3>${esc(cur)} · 资损构成</h3><span class="u">美元</span>
-        <span class="r">合计 ${usd(curAmt)}</span></div>
-        <div class="cd-b">${bars(it, curAmt, DC[cur], { money: true })}</div></div>`;
+      entity = '';
     }
 
     let det = rows.filter(r => r[13].some(a => dec('stage', a[3]) !== PRE && dec('dom', a[0]) === cur));
     if (S.ent) det = det.filter(r => entOf(r, cur) === S.ent);
     if (S.reason) det = det.filter(r => r[13].some(a => dec('stage', a[3]) === PRE ? false
       : (dec('dom', a[0]) === cur && dec('l2', a[1]) === S.reason)));
+    if (S.l3r) det = det.filter(r => r[13].some(a => dec('stage', a[3]) !== PRE
+      && dec('dom', a[0]) === cur && dec('l3', a[2]) === S.l3r));
     // 找不到承运商 / 无 SKU 的，不展示
     if (cur === '物流商') det = det.filter(r => dec('carrier', r[17]));
     if (cur === '供应商') det = det.filter(r => (r[18] || '').split(',')[0]);
@@ -414,11 +457,23 @@
 
       <div class="cd" style="margin-bottom:14px">
         <div class="cd-h"><h3>${esc(cur)} · 资损原因构成</h3><span class="u">美元</span>
-          <span class="r">合计 ${usd(curAmt)} · 按金额降序 · 点击看明细</span></div>
+          <span class="r">合计 ${usd(curAmt)} · 点大类下钻到具体原因</span></div>
         <div class="cd-b">
-          ${bars(rsn, curAmt, DC[cur], { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
-          <div class="nt">这是「${esc(cur)}」责任下真正要改的东西：每一行是一个具体原因，金额即该原因造成的资损。
-            <b>点一行</b>下方明细会收到该原因，可直接拿去开单/对账。</div>
+          ${cur === '供应商' ? `
+            <div class="grp-h ok">可向供应商理赔 <b>${usd(claimAmt)}</b>
+              <span>客观缺陷：有照片 / 有实测 / 页面与实物可对版</span></div>
+            ${bars(rClaim, claimAmt, '#b91c1c', { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
+            <div class="grp-h no">不可理赔 · 客户主观预期 <b>${usd(noAmt)}</b>
+              <span>手感 / 厚薄 / 版型 / 色差 / 无法指向缺陷——没有客观依据，工厂不会认</span></div>
+            ${bars(rNo, noAmt, '#94a3b8', { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
+          ` : bars(mk(o => o.claim + o.noclaim), curAmt, DC[cur], { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
+          ${S.reason && l3i.length ? `<div class="l3box">
+            <div class="ch">${esc(S.reason)} · 具体原因（三级）<span class="hint">点一行下方明细会收到该原因</span></div>
+            ${bars(l3i, l3i.reduce((s, x) => s + x[1], 0), '#7da2e8', { money: true, unit: '笔', attr: 'data-l3r', hl: S.l3r })}
+          </div>` : ''}
+          <div class="nt">这是「${esc(cur)}」责任下真正要改的东西。
+            ${cur === '供应商' ? '<b>只有上半部分能拿去跟工厂对账</b>；下半部分是客户预期差，推给工厂会被驳。' : ''}
+            <b>点大类</b>会展开三级具体原因，再点三级收窄下方明细。</div>
         </div>
       </div>
 
@@ -476,8 +531,17 @@
     document.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.ent = ''; S.reason = ''; render(); });
     document.querySelectorAll('[data-rsn]').forEach(el => el.onclick = () => {
       const v = el.dataset.rsn;
-      S.reason = S.reason === v ? '' : v; S.ent = ''; render();
+      S.reason = S.reason === v ? '' : v; S.l3r = ''; S.ent = ''; render();
     });
+    document.querySelectorAll('[data-l3r]').forEach(el => el.onclick = () => {
+      const v = el.dataset.l3r;
+      S.l3r = S.l3r === v ? '' : v; S.ent = ''; render();
+    });
+    document.querySelectorAll('[data-type]').forEach(el => el.onclick = () => {
+      const v = el.dataset.type;
+      S.type = S.type === v ? '' : v; render();
+    });
+    document.querySelectorAll('[data-clr-t]').forEach(el => el.onclick = e => { e.stopPropagation(); S.type = ''; render(); });
     document.querySelectorAll('[data-ent]').forEach(el => el.onclick = () => {
       const v = el.dataset.ent;
       S.ent = S.ent === v ? '' : v; render();
@@ -486,7 +550,7 @@
       const v = el.dataset.ent2;
       S.ent2 = S.ent2 === v ? '' : v; render();
     });
-    document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; S.reason = ''; render(); });
+    document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; S.reason = ''; S.l3r = ''; render(); });
     document.querySelectorAll('[data-clr2]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent2 = ''; render(); });
     document.querySelectorAll('.trs [data-day], .lk[data-day]').forEach(el => el.onclick = () => {
       const d = el.dataset.day;
