@@ -48,9 +48,9 @@
   function calc(rows) {
     const A = {
       typeN: {}, domN: {}, tree: {}, refund: 0, real: 0, actionable: 0, claimable: 0, preship: 0,
-      domReal: {}, domSub: {}, domReason: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {}
+      domReal: {}, domSub: {}, domReason: {}, domReason3: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {}
     };
-    DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; A.domReason[d] = {}; });
+    DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; A.domReason[d] = {}; A.domReason3[d] = {}; });
 
     for (const r of rows) {
       const ty = dec('type', r[4]);
@@ -78,16 +78,18 @@
       const tTot = r[2] || 0, car = dec('carrier', r[17]), sl = r[20] || [];
       const ks = (r[18] || '').split(',').filter(Boolean);
       for (const a of r[13]) {
-        const ad = dec('dom', a[0]), st = dec('stage', a[1]), v = a[2], rs = dec('rsub', a[3]);
+        const ad = dec('dom', a[0]), st = dec('stage', a[3]), v = a[4];
+        const al2 = dec('l2', a[1]), al3 = dec('l3', a[2]);
         A.refund += v;
         if (st === PRE) { A.preship += v; continue; }
         A.real += v;
         if (ad === '不可归因') continue;
         A.domReal[ad] = (A.domReal[ad] || 0) + v;
-        A.domSub[ad][rs] = (A.domSub[ad][rs] || 0) + v;
-        const rzKey = (ad !== '客服' && dec('dom', r[5]) === ad && dec('l2', r[6])) ? dec('l2', r[6]) : rs;
-        const rz = A.domReason[ad][rzKey] || (A.domReason[ad][rzKey] = { usd: 0, n: 0 });
+        A.domSub[ad][al2] = (A.domSub[ad][al2] || 0) + v;
+        const rz = A.domReason[ad][al2] || (A.domReason[ad][al2] = { usd: 0, n: 0 });
         rz.usd += v; rz.n++;
+        const rz3 = A.domReason3[ad][al3] || (A.domReason3[ad][al3] = { usd: 0, n: 0, l2: al2 });
+        rz3.usd += v; rz3.n++;
         if (ACT.indexOf(ad) >= 0) A.actionable += v;
         if (ad === '供应商' || ad === '物流商') A.claimable += v;
 
@@ -305,8 +307,8 @@
     // 跨部门汇总：可干预全量 × 原因
     const DEPT = { '供应商': '采购 / 供应商管理', '物流商': '物流', '客服': '客服主管', '平台运营': '运营 / 技术' };
     const sum = [];
-    ACT.forEach(d => Object.entries(A.domReason[d] || {}).forEach(([k, v]) => sum.push([d, k, v.usd, v.n])));
-    sum.sort((a, b) => b[2] - a[2]);
+    ACT.forEach(d => Object.entries(A.domReason3[d] || {}).forEach(([k, v]) => sum.push([d, v.l2, k, v.usd, v.n])));
+    sum.sort((a, b) => b[3] - a[3]);
 
     const kp = [
       ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
@@ -329,9 +331,9 @@
     } else if (cur === '供应商') {
       const all = Object.entries(A.sku).sort((a, b) => b[1].usd - a[1].usd);
       const it = all.slice(0, 20);
-      const oos = rows.reduce((s, r) => s + r[13].filter(a => dec('stage', a[1]) === PRE
-        && dec('dom', a[0]) === '供应商' && dec('rsub', a[3]) === '缺货/无货源')
-        .reduce((x, a) => x + a[2], 0), 0);
+      const oos = rows.reduce((s, r) => s + r[13].filter(a => dec('stage', a[3]) === PRE
+        && dec('dom', a[0]) === '供应商' && dec('l2', a[1]) === '供应能力')
+        .reduce((x, a) => x + a[4], 0), 0);
       entity = `<div class="cd"><div class="cd-h"><h3>SKU 资损归集 TOP 20</h3><span class="u">美元</span>
         <span class="r">共 ${num(all.length)} 个 SKU · 合计 ${usd(curAmt)} · 点击看明细</span></div>
         <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
@@ -357,12 +359,11 @@
       entity = `<div class="cd"><div class="cd-h"><h3>客服人员让利归集</h3><span class="u">美元</span>
         <span class="r">合计 ${usd(curAmt)} · 点击看明细</span></div><div class="cd-b">
         ${bars(it, curAmt, '#6d28d9', { money: true, attr: 'data-ent', hl: S.ent })}
-        <div class="nt">政策外让利＝客户自身原因（买错尺码、改主意、以差评施压）却给了 100% 全额退款，
-          按政策只需安抚 ${META.policy_max}%，超出部分记在客服。
-          <b>口径差异：</b>这 ${usd(curAmt)} 来自退款工单，与板块二的客服服务投诉（${num(A.domN['客服'] || 0)} 单）<b>不是同一批</b>——
-          前者是钱（多退了），后者是态度与时效（没退钱）。
-          <b>中文名来源：</b>POD 人效表（agents）：已维护 ${Object.keys(AGENT_CN).length} 人；
-          其余昵称不在人效表中（其他组/组长/系统账号），保留英文原值。</div></div></div>`;
+        <div class="nt">按新口径，<b>客户自身原因（改主意/不喜欢/未说明原因）的退款 100% 归客户</b>，不再拆分给客服。
+          所以客服在金额维度几乎为 0：服务问题（慢回、推诸、承诺未兑现）本来就不直接产生退款。
+          客服的考核看板块二的 ${num(A.domN['客服'] || 0)} 单服务投诉与响应时效，不是看钱。
+          另有<b>政策外让利 ${usd((D.cs_special || {}).concede_usd || 0)}（${num((D.cs_special || {}).concede_tickets || 0)} 单）</b>——
+          客户自身原因却给了 100% 全额退款、超出 ${META.policy_max}% 安抚上限的部分，作为管理尺度指标单列，不挂到个人头上。</div></div></div>`;
     } else {
       const it = Object.entries(A.domSub[cur] || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, null, k]);
       entity = `<div class="cd"><div class="cd-h"><h3>${esc(cur)} · 资损构成</h3><span class="u">美元</span>
@@ -370,16 +371,10 @@
         <div class="cd-b">${bars(it, curAmt, DC[cur], { money: true })}</div></div>`;
     }
 
-    let det = rows.filter(r => r[13].some(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur));
+    let det = rows.filter(r => r[13].some(a => dec('stage', a[3]) !== PRE && dec('dom', a[0]) === cur));
     if (S.ent) det = det.filter(r => entOf(r, cur) === S.ent);
-    if (S.reason) det = det.filter(r => {
-      const l2 = dec('l2', r[6]);
-      return r[13].some(a => {
-        if (dec('stage', a[1]) === PRE || dec('dom', a[0]) !== cur) return false;
-        const k = (cur !== '客服' && dec('dom', r[5]) === cur && l2) ? l2 : dec('rsub', a[3]);
-        return k === S.reason;
-      });
-    });
+    if (S.reason) det = det.filter(r => r[13].some(a => dec('stage', a[3]) === PRE ? false
+      : (dec('dom', a[0]) === cur && dec('l2', a[1]) === S.reason)));
     // 找不到承运商 / 无 SKU 的，不展示
     if (cur === '物流商') det = det.filter(r => dec('carrier', r[17]));
     if (cur === '供应商') det = det.filter(r => (r[18] || '').split(',')[0]);
@@ -435,14 +430,15 @@
         <div class="tw"><table class="tb"><thead><tr>
           <th>工单号</th><th>退款日期</th><th>${esc(entCol)}</th><th>问题大类</th><th>责任原因</th><th class="num">该单退款</th><th class="num">计入${esc(cur)}</th>
         </tr></thead><tbody>${det.map(r => {
-          const last = r[13].filter(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur);
-          const amt = last.reduce((s, a) => s + a[2], 0);
-          const rs = last.length ? dec('rsub', last[0][3]) : '';
+          const last = r[13].filter(a => dec('stage', a[3]) !== PRE && dec('dom', a[0]) === cur);
+          const amt = last.reduce((s, a) => s + a[4], 0);
+          const rl2 = last.length ? dec('l2', last[0][1]) : '';
+          const rl3 = last.length ? dec('l3', last[0][2]) : '';
           return `<tr><td class="mono">${esc(r[0])}</td>
             <td class="dim">${esc(r[1] || '—')}</td>
             <td class="mono dim">${esc(entVal(r))}</td>
-            <td>${esc(dec('l2', r[6]) || '—')}</td>
-            <td class="dim">${esc(rs || '—')}</td>
+            <td>${esc(rl2 || '—')}</td>
+            <td class="dim">${esc(rl3 || '—')}</td>
             <td class="num dim">${usd2(r[2])}</td>
             <td class="num amt loss">${usd2(amt)}</td></tr>`;
         }).join('')}</tbody></table></div></div></div>
@@ -450,10 +446,11 @@
       <div class="cd" style="margin-top:14px"><div class="cd-h"><h3>可干预资损 · 原因汇总（跨部门）</h3><span class="u">美元</span>
         <span class="r">共 ${num(sum.length)} 项原因 · 合计 ${usd(A.actionable)} · 点击切换责任方</span></div>
         <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
-        <th>责任方</th><th>资损原因</th><th>对接部门</th><th class="num">资损金额</th><th class="num">笔数</th><th class="num">占可干预</th>
-        </tr></thead><tbody>${sum.slice(0, 18).map(([d, k, v, n]) => `<tr data-tab="${esc(d)}" style="cursor:pointer">
+        <th>责任方</th><th>问题大类</th><th>具体原因</th><th>对接部门</th><th class="num">资损金额</th><th class="num">笔数</th><th class="num">占可干预</th>
+        </tr></thead><tbody>${sum.slice(0, 20).map(([d, l2, l3, v, n]) => `<tr data-tab="${esc(d)}" style="cursor:pointer">
           <td><span class="tg ${d === '供应商' ? 'sup' : d === '物流商' ? 'log' : d === '客服' ? 'cs' : 'ops'}">${esc(d)}</span></td>
-          <td>${esc(k)}</td>
+          <td class="dim">${esc(l2)}</td>
+          <td>${esc(l3)}</td>
           <td class="dim">${esc(DEPT[d] || '—')}</td>
           <td class="num amt loss">${usd2(v)}</td>
           <td class="num dim">${num(n)}</td>
