@@ -323,7 +323,9 @@
         <span class="r">合计 ${usd(curAmt)}</span></div><div class="cd-b">
         ${bars(it, curAmt, '#6d28d9', { money: true })}
         <div class="nt">政策外让利＝客户自身原因（买错尺码、改主意、以差评施压）却给了 100% 全额退款，
-          按政策只需安抚 ${META.policy_max}%，超出部分记在客服。发货前取消给全额属正常流程，不计入。</div></div></div>`;
+          按政策只需安抚 ${META.policy_max}%，超出部分记在客服。发货前取消给全额属正常流程，不计入。
+          <b>注意口径差异：</b>这 ${usd(curAmt)} 来自 176 单退款工单，与板块二的 69 单客服服务投诉<b>不是同一批</b>——
+          前者是钱（多退了），后者是态度与时效（没退钱）。</div></div></div>`;
     } else {
       const it = Object.entries(A.domSub[cur] || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, null, k]);
       entity = `<div class="cd"><div class="cd-h"><h3>${esc(cur)} · 资损构成</h3><span class="u">美元</span>
@@ -360,7 +362,9 @@
               <div class="d">占真实资损 ${pc(A.actionable, A.real)}，客户自身原因不可干预</div></div>
           </div>
           ${bars(doms, A.real, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
-          <div class="nt"><b>为什么只算已交运：</b>发货前取消只退回客户款项，未产生货值与运费损失，属订单流失；
+          <div class="nt"><b>口径差异：</b>板块二按<b>件数</b>统计，每单客诉只归一个主责任方；板块三按<b>金额</b>统计，
+            一笔退款可能拆到两个责任方（如客户原因全额退款，20% 计客户、80% 计客服），因此金额口径下的件数会比件数口径多。
+            <b>为什么只算已交运：</b>发货前取消只退回客户款项，未产生货值与运费损失，属订单流失；
             已交运后退款，货已在途或已签收，货值与运费无法收回，才是真实资损。
             <b>为什么区分可干预：</b>客户自身原因（买错尺码、改主意）不可干预，只有供应商、物流商、客服三方的问题可追溯改进。</div>
         </div>
