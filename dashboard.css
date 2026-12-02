@@ -536,9 +536,3 @@ dialog::backdrop{background:rgba(15, 23, 42, 0.4);backdrop-filter:blur(2px)}
   .qc-charts{grid-template-columns:1fr}
   .qc-nums{grid-template-columns:repeat(3,1fr)}
 }
-
-/* VOC 入口（侧栏链接与按钮同款） */
-nav a{text-align:left;background:transparent;color:#94a3b8;padding:12px 14px;font-size:14px;font-weight:500;border-radius:8px;border:0;cursor:pointer;text-decoration:none;transition:all .2s ease;display:flex;align-items:center;gap:10px}
-nav a:hover{background:#1e293b;color:#f1f5f9}
-nav a.on{color:#fff;background:var(--primary);font-weight:600;box-shadow:0 4px 12px rgba(67,97,238,.35)}
-nav a::after{content:"→";margin-left:auto;font-size:12px;opacity:.5}
