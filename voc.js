@@ -67,6 +67,9 @@
       const dom = dec('dom', r[5]);
 
       if (ty === 'complaint' && dom && dom !== '噪音') {
+        // 客服责任只计 POD 在职名单（AGENT_CN 映射内），普货渠道客服不在本看板口径内
+        const isPodCs = dom !== '客服' || !!CN[dec('agent', r[12])];
+        if (isPodCs) {
         A.domN[dom]++;
         const t = A.tree[dom];
         t.n++;
@@ -79,6 +82,7 @@
         const en = (r[19] || '') || '未识别';
         c.ent[en] = (c.ent[en] || 0) + 1;
         b.ent[en] = (b.ent[en] || 0) + 1;
+        }
       }
       if (r[1]) A.daily[r[1]] = (A.daily[r[1]] || 0) + (ty === 'complaint' ? 1 : 0);
       const sh = dec('shop', r[11]); if (sh) A.shopN[sh] = (A.shopN[sh] || 0) + 1;
@@ -283,6 +287,7 @@
     const nEnt = enti.reduce((s, x) => s + x[1], 0);
 
     let det = rows.filter(r => dec('type', r[4]) === 'complaint' && dec('dom', r[5]) === dom);
+    if (dom === '客服') det = det.filter(r => CN[dec('agent', r[12])]);
     // 实体未归集的（Lsaas 订单未导出 / 未匹配）不展示
     det = det.filter(r => !/未导出|未上传|未匹配|未识别/.test(r[19] || ''));
     if (S.ent2) det = det.filter(r => (r[19] || '') === S.ent2);
@@ -300,8 +305,8 @@
         <div class="cd-h"><h3>客诉责任方分布</h3><span class="u">客诉件数</span>
           <span class="r">合计 ${num(tot)} 单 · 点击切换下钻</span></div>
         <div class="cd-b">${bars(items, tot, n => DC[n], { attr: 'data-dom', hl: dom })}
-          <div class="nt">五个责任方<b>互斥且穷尽</b>：每单客诉只归属一个责任方，合计等于客诉总量。
-            客服责任指客诉对象即为服务本身（承诺未兑现、长期不回复、态度推诿）。</div></div>
+          <div class="nt">责任方<b>互斥且穷尽</b>：每单客诉只归属一个责任方。
+            客服责任指客诉对象即为服务本身（承诺未兑现、长期不回复、态度推诿），<b>仅计 POD 团队成员</b>，普货渠道客服不在本看板口径内。</div></div>
       </div>
 
       <div class="cd" style="margin-bottom:14px">
@@ -373,9 +378,13 @@
 
     const kp = [
       ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
-      ['真实资损', usd(A.real), '已交运后退款，货值与运费沉没', 'loss'],
       ['可追偿金额', usd(A.claimable), `供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}`, 'acc'],
-      ['可理赔占比', pc(A.supClaim, A.supClaim + A.supNoClaim), `供应商责任 ${usd(A.domReal['供应商'] || 0)} 中有凭证的部分`, ''],
+      ['可追偿占退款', pc(A.claimable, A.refund), '每一元都有明确追偿对象', ''],
+      ['供应商可理赔占比', pc(A.supClaim, A.supClaim + A.supNoClaim), `供应商责任 ${usd(A.domReal['供应商'] || 0)} 中有凭证的部分`, ''],
+    ];
+    const claimRows = [
+      ['供应商', A.supClaim, null, '供应商'],
+      ['物流商', A.domReal['物流商'] || 0, null, '物流商'],
     ];
 
     let entity = '';
@@ -578,18 +587,17 @@
           <div class="stg3" style="margin-bottom:14px">
             <div class="sg"><div class="t">退款总额</div><div class="v">${usd(A.refund)}</div>
               <div class="d">全部退款登记，其中 ${usd(A.preship)} 为发货前取消</div></div>
-            <div class="sg ls"><div class="t">真实资损（已交运）</div><div class="v">${usd(A.real)}</div>
-              <div class="d">货值与运费已沉没，占退款总额 ${pc(A.real, A.refund)}</div></div>
             <div class="sg hi"><div class="t">可追偿金额</div><div class="v">${usd(A.claimable)}</div>
-              <div class="d">占真实资损 ${pc(A.claimable, A.real)}：供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}</div></div>
+              <div class="d">占退款总额 ${pc(A.claimable, A.refund)}：供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}</div></div>
+            <div class="sg"><div class="t">不可追偿</div><div class="v">${usd(A.refund - A.claimable)}</div>
+              <div class="d">客户自身原因 / 主观预期无凭证 / 发货前取消</div></div>
           </div>
-          ${bars(act, A.claimable, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
-          <div class="mutedline">不可追偿（客户自身原因）：<b>${usd(custAmt)}</b>，占真实资损 ${pc(custAmt, A.real)} —— 买错尺码、改主意、主观不喜欢，不列入追偿。
+          ${bars(claimRows, A.claimable, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
+          <div class="mutedline">客户自身原因 <b>${usd(custAmt)}</b>（买错尺码、改主意、主观不喜欢）与主观预期无凭证部分，不列入追偿。
             平台运营 <b>${usd(A.domReal['平台运营'] || 0)}</b> 属内部改进项（运费政策 / 优惠券规则），直接内部修复，不产生对外追偿。</div>
-          <div class="nt"><b>可追偿 = 供应商可理赔 + 物流商</b>，每一元都有明确对象：承运商按运单号、供应商按 SKU。
+          <div class="nt"><b>可追偿 = 供应商可理赔 + 物流商</b>，每一元都有明确对象：承运商按运单号、供应商按 SKU，对应清单可直接导出。
             供应商责任 ${usd(A.domReal['供应商'] || 0)} 中只有客观缺陷部分（${usd(A.supClaim)}）能拿去理赔，主观预期部分无凭证、不追偿。
-            <b>为什么只算已交运：</b>发货前取消只退回客户款项，未产生货值与运费损失，属订单流失；
-            已交运后退款，货已在途或已签收，货值与运费无法收回，才是真实资损。</div>
+            发货前取消只退回客户款项，未产生货值与运费损失，属订单流失，不计入追偿。</div>
         </div>
       </div>
 
