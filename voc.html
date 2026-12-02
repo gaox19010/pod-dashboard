@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>POD 客户之声 VOC</title>
-<link rel="stylesheet" href="dashboard.css?v=20261202voc"><link rel="stylesheet" href="voc.css?v=20261202v2"></head><body>
+<link rel="stylesheet" href="dashboard.css?v=20261202voc"><link rel="stylesheet" href="voc.css?v=20261202v3"></head><body>
 <aside><div class="brand">POD <span>数据中心</span></div><p>客服运营 · 质量改进</p>
 <nav>
   <a href="index.html?tab=team">团队数据看板</a>
@@ -12,7 +12,7 @@
 
 <main>
 <header><div><small>POD / VOICE OF CUSTOMER</small><h1>客户之声 VOC</h1>
-<p>客户在说什么 · 谁该承担 · 在哪个环节出的问题</p></div>
+<p>先看全部来信怎么分类，再看其中有多少是客诉，最后穿透到具体问题与责任方</p></div>
 <span class="badge" id="badge">加载中…</span></header>
 
 <section class="filters">
@@ -27,11 +27,23 @@
   </label>
   <label>店铺<select id="shop"></select></label>
   <button id="reset">重置</button>
-  <span class="dim" style="font-size:11.5px;color:#94a3b8;margin-left:auto">责任方与问题域在下方图表中点选</span>
+</section>
+
+<section class="filters" style="padding-top:11px;padding-bottom:11px">
+  <span style="font-size:12px;font-weight:600;color:#64748b;align-self:center;margin-right:4px">责任域</span>
+  <div class="fl">
+    <button data-dom="" class="on">全部</button>
+    <button data-dom="供应商">供应商</button>
+    <button data-dom="物流商">物流商</button>
+    <button data-dom="客服">客服</button>
+    <button data-dom="客户">客户</button>
+    <button data-dom="平台运营">平台运营</button>
+  </div>
+  <span class="dim" style="font-size:11.5px;color:#94a3b8;margin-left:auto">选中后下方穿透与金额会跟着切换</span>
 </section>
 
 <div id="content"></div>
-<footer>资损＝退款登记金额（元）。责任归属按退款登记原因前缀判定，客户原因的全额退款超出政策安抚上限部分计入客服责任，六方相加等于退款总额。首响口径：每日 10:00–19:00 计 9 营业小时。</footer>
+<footer>金额单位：美元（USD），按 1 USD = 6.6758 CNY 折算。责任域互不重叠、合计等于客诉总量；客服服务问题（超时、模板错配、让利超标）单独统计，不重复计入五域金额。</footer>
 </main>
 
 <script src="voc-data.js"></script><script src="voc.js"></script></body></html>
