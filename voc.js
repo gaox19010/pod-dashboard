@@ -17,6 +17,9 @@
   const STAGES = ['未发货取消', '在途异常', '妥投后售后'];
 
   const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', resp: '供应商', skuQ: '', skuSort: 'amt', skuDesc: true, cmp: false };
+  let SN = 0;
+  const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const nx = () => CN[SN++] + '、';
 
   /* ============= 筛选 ============= */
   function pick() {
@@ -207,7 +210,7 @@
           + bars(lf, first[1].n, () => '#60a5fa', { unit: '件' });
       }
     }
-    return `<div class="pn"><h2><span class="bar" style="background:#2563eb"></span>一、客户在说什么
+    return `<div class="pn"><h2><span class="bar" style="background:#2563eb"></span>${nx()}客户在说什么
       <span class="unit">口径：件数</span><span class="n">归因工单 ${num(DOM_Total(A))} · 点击左侧域查看细分</span></h2>
       <div class="bd"><div class="g3 vrow" style="grid-template-columns:1fr 1.25fr">
         <div>${bars(items, DOM_Total(A), n => DOMC[n], { attr: 'data-dom', sel: 'dom' })}
@@ -222,7 +225,7 @@
     const cur = S.resp && A.resp[S.resp] && A.resp[S.resp].amt > 0 ? S.resp : (items[0] ? items[0][0] : '');
     const node = A.resp[cur] || { amt: 0, n: 0, subs: {} };
     const subs = Object.entries(node.subs).sort((a, b) => b[1] - a[1]).map(([k2, v2]) => [k2, v2, null, k2]);
-    return `<div class="pn b"><h2><span class="bar"></span>二、谁该承担
+    return `<div class="pn b"><h2><span class="bar"></span>${nx()}谁该承担
       <span class="unit">口径：金额</span><span class="n">退款总额 ${money(A.amt)} · 点击左侧责任方查看细分</span></h2>
       <div class="bd"><div class="g3 vrow" style="grid-template-columns:1fr 1.25fr">
         <div>${bars(items, A.amt, n => RESPC[n], { attr: 'data-resp', sel: 'resp', asMoney: true, unit: '笔' })}
@@ -244,7 +247,7 @@
     if (cur === '物流商') {
       const car = Object.entries(A.carrier).sort((a, b) => b[1] - a[1]).slice(0, 12)
         .map(([k2, v2]) => [k2, v2, A.carrierN[k2], k2]);
-      return `<div class="pn b"><h2><span class="bar"></span>三、物流商追责清单
+      return `<div class="pn b"><h2><span class="bar"></span>${nx()}物流商追责清单
         <span class="unit">口径：金额</span><span class="n">仅统计已交运订单</span></h2>
         <div class="bd"><div class="sub-h">按承运商（该订单全部退款金额，不限于物流责任）</div>
         ${bars(car, A.amt, () => '#f59e0b', { asMoney: true, unit: '单' })}
@@ -254,7 +257,7 @@
       const ags = Object.entries(A.agent).filter(([, v]) => v.n > 0)
         .sort((a, b) => b[1].concede - a[1].concede).slice(0, 20);
       if (!ags.length) return '';
-      return `<div class="pn b"><h2><span class="bar"></span>三、客服个人明细
+      return `<div class="pn b"><h2><span class="bar"></span>${nx()}客服个人明细
         <span class="unit">口径：金额</span><span class="n">按让利超标金额排序</span></h2>
         <div class="bd"><div class="sc"><table class="tb"><thead><tr>
           <th>客服</th><th class="num">承接工单</th><th class="num">退款单</th><th class="num">退款率</th>
@@ -270,11 +273,7 @@
         <div class="note">首响超时按每日 10:00–19:00 计 9 营业小时，超 9 小时即跨到下一工作日。本月超时仅 ${num(A.cs.late)} 单，<b>说明跟进不是瓶颈</b>；差异集中在让利尺度。</div></div></div>`;
     }
     if (cur === '客户') return '';
-    const subs = Object.entries(node.subs).sort((a, b) => b[1] - a[1]).map(([k2, v2]) => [k2, v2, null, k2]);
-    return `<div class="pn b"><h2><span class="bar"></span>三、${esc(cur)}责任明细
-      <span class="unit">口径：金额</span></h2><div class="bd">
-      ${bars(subs, node.amt, () => RESPC[cur], { asMoney: true, unit: '笔' })}
-      <div class="note">${esc((D.resp.find(x => x.name === cur) || {}).desc || '')}</div></div></div>`;
+    return '';
   }
 
   function skuPanel(A, rows, kind) {
@@ -289,7 +288,7 @@
     list.sort((a, b) => S.skuDesc ? b[S.skuSort] - a[S.skuSort] : a[S.skuSort] - b[S.skuSort]);
     const th = (k2, t) => `<th class="s num" data-sk="${k2}">${t}${S.skuSort === k2 ? (S.skuDesc ? ' ↓' : ' ↑') : ''}</th>`;
     const top = list.slice(0, 60);
-    return `<div class="pn b"><h2><span class="bar"></span>三、SKU 追责清单
+    return `<div class="pn b"><h2><span class="bar"></span>${nx()}SKU 追责清单
       <span class="unit">口径：金额</span><span class="n">${num(list.length)} 个 SKU 有供应商责任 · 合计 ${money(A.resp['供应商'].amt)}</span></h2>
       <div class="bd">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:11px;flex-wrap:wrap">
@@ -319,7 +318,7 @@
         <div class="a">${money(v.amt)}</div><div class="p">${pc(v.amt, A.amt)} · ${num(v.n)} 笔</div>
         <div class="in">${respBreak || '—'}</div></div>`;
     }).join('');
-    return `<div class="pn c"><h2><span class="bar"></span>四、履约阶段
+    return `<div class="pn c"><h2><span class="bar"></span>${nx()}履约阶段
       <span class="unit">口径：金额</span><span class="n">同一笔退款只落在一个阶段</span></h2>
       <div class="bd"><div class="stg">${cards}</div>
       <div class="note"><b>未发货取消不产生货值损失</b>，是订单流失；真正需要追责的是「在途异常」和「妥投后售后」两段，合计 ${money(A.stage['在途异常'].amt + A.stage['妥投后售后'].amt)}。</div></div></div>`;
@@ -339,7 +338,7 @@
       const tot = STAGES.reduce((s, x) => s + ((A.mx[r] || {})[x] || 0), 0);
       return `<tr><td><span class="tag t-${RESPT[r]}">${r}</span></td>${cells}<td style="font-weight:700">${money(tot)}</td></tr>`;
     }).join('');
-    return `<div class="pn c"><h2><span class="bar"></span>五、责任 × 阶段 交叉
+    return `<div class="pn c"><h2><span class="bar"></span>${nx()}责任 × 阶段 交叉
       <span class="unit">口径：金额</span><span class="n">每格为该责任方在该阶段的资损</span></h2>
       <div class="bd"><table class="mx"><thead><tr><th>责任方</th>${head}<th>合计</th></tr></thead><tbody>${body}</tbody></table>
       <div class="note">这张表回答两个问题：<b>谁的责任</b>（看行）、<b>在哪个环节出的</b>（看列）。物流商只会出现在「在途异常」，供应商与客户主要出现在「妥投后售后」。</div></div></div>`;
@@ -361,7 +360,7 @@
   function detail(rows) {
     const withAmt = rows.filter(r => r[2] > 0).sort((a, b) => b[2] - a[2]).slice(0, 60);
     if (!withAmt.length) return '';
-    return `<div class="pn c"><h2><span class="bar"></span>六、退款明细（金额 Top 60）
+    return `<div class="pn c"><h2><span class="bar"></span>${nx()}退款明细（金额 Top 60）
       <span class="unit">跟随筛选</span><span class="n">共 ${num(rows.filter(r => r[2] > 0).length)} 笔</span></h2>
       <div class="bd"><div class="sc"><table class="tb"><thead><tr>
       <th>工单</th><th>退款日期</th><th>体验域</th><th>三级问题</th><th>责任</th><th class="num">金额</th><th>SKU</th></tr></thead><tbody>`
@@ -382,6 +381,7 @@
     const A = calc(rows);
     const k = D.kpi;
     let h = summary(A, k) + kpis(A, k);
+    SN = 0;
     h += panelA(A);
     h += panelB(A);
     h += panelDetail(A, rows);
