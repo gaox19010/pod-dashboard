@@ -455,7 +455,10 @@ function reviewerBoard(c){
   dayRows.forEach(r=>{typeTotals.general+=r.general;typeTotals.special+=r.special;typeTotals.chat+=r.chat;});
   const qcDays=dayRows.filter(r=>r.total).map(r=>r.day);
   const lastQc=qcDays.at(-1)||'';
-  const periodNote=!qcDays.length?'本周期暂无抽检记录。':`${qcDays.length} 个抽检日，最近 ${lastQc}。`;
+  const failCount=(V.failures||[]).filter(f=>f.replyDate>=c.s&&f.replyDate<=c.e).length;
+  const periodNote=!qcDays.length
+    ?(failCount?`抽检汇总表尚未回填，当前仅展示 ${failCount} 条不合格明细，合格率待汇总后计算。`:'本周期暂无抽检记录。')
+    :`${qcDays.length} 个抽检日，最近 ${lastQc}。`;
 
   const roles=V.appealsReviewerRoles||{};
   const podAppeals=(V.appeals||[]).filter(r=>roles[r.reviewer]);
@@ -529,7 +532,7 @@ function reviewerBoard(c){
     ['已采纳建议',`${focus.sug} 条`,'仅统计已采纳'],
     ['组合格率',overallRate,`全组合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`]
   ]:[
-    ['质检合格率',overallRate,`合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`],
+    ['质检合格率',overallRate,totInspected?`合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`:(failCount?'抽检汇总待回填':'暂无抽检记录')],
     ['抽检总量',fmt(totInspected),`邮件 ${fmt(typeTotals.general+typeTotals.special)} · 会话 ${fmt(typeTotals.chat)}`],
     ['复议成功',hasAppeals?`${appealsSuccess}/${needAll}`:'—',hasAppeals?`成功率 ${appealsRate}`:'复议台账仅覆盖 11 月'],
     ['已采纳建议',hasSug?`${adopted} 条`:'—',hasSug?'只统计已采纳':'建议台账仅覆盖 11 月']
