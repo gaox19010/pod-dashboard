@@ -198,9 +198,8 @@
   function sec1(A, rows) {
     const tot = rows.length;
     const attr = Object.values(A.typeN).reduce((a, b) => a + b, 0);
-    const unattr = tot - attr;
-    const items = TYPE_ORDER.filter(t => A.typeN[t]).map(t => [TYPES[t], A.typeN[t], null, t]);
-    if (unattr > 0) items.push(['未归因', unattr, null, 'none']);
+    // 只展示三类有效诉求；噪音 / 未归因不进图，领导版不展示内部中间口径
+    const items = ['complaint', 'inquiry', 'request'].filter(t => A.typeN[t]).map(t => [TYPES[t], A.typeN[t], null, t]);
     const shops = Object.entries(A.shopN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k.replace(' -pod', ''), v, null, k]);
     const cos = Object.entries(A.countryN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, v, null, k]);
     const comp = A.typeN['complaint'] || 0;
@@ -210,9 +209,9 @@
     }
     const kp = [
       ['系统工单总量', num(tot), `客户来信 ${num(META.mail_ticket_total)} 个工单号 · 团队处理量 ${num(META.team_workload)} 人次`, ''],
-      ['已归因工单', num(attr), `占系统工单 ${pc(attr, tot)} · 未归因 ${num(unattr)} 单`, 'acc'],
-      ['客诉工单', num(comp), `占已归因 ${pc(comp, attr)} · 占 11 月订单 ${pc(comp, META.nov_orders || 0)}`, 'acc'],
-      ['咨询工单', num(A.typeN['inquiry'] || 0), `服务请求 ${num(A.typeN['request'] || 0)} · 噪音 ${num(A.typeN['noise'] || 0)}`, ''],
+      ['客诉工单', num(comp), `占有效诉求 ${pc(comp, items.reduce((s, x) => s + x[1], 0))} · 语音 / 邮件 / 站信全部归并`, 'acc'],
+      ['咨询工单', num(A.typeN['inquiry'] || 0), `服务请求 ${num(A.typeN['request'] || 0)} · 合计 ${num(items.reduce((s, x) => s + x[1], 0))} 单`, ''],
+      ['客诉占订单比', pc(comp, META.nov_orders || 0), `11 月订单 ${num(META.nov_orders || 0)} · 每百单客诉 ${(comp / (META.nov_orders || 1) * 100).toFixed(1)} 件`, ''],
     ];
     const isDay = S.from === S.to;
     return `<div class="sec" id="s1">
@@ -221,11 +220,11 @@
       <div class="k4">${kp.map(([a, b, c, cls]) => `<div class="kp ${cls}"><div class="k">${a}</div><div class="v">${b}</div><div class="s">${esc(c)}</div></div>`).join('')}</div>
 
       <div class="cd" style="margin-bottom:14px">
-        <div class="cd-h"><h3>诉求性质构成</h3><span class="u">工单数</span><span class="r">合计 ${num(tot)} 单</span></div>
+        <div class="cd-h"><h3>诉求性质构成</h3><span class="u">工单数</span><span class="r">有效诉求合计 ${num(items.reduce((s, x) => s + x[1], 0))} 单</span></div>
         <div class="cd-b">${bars(items, tot, n => TCOL[n] || '#94a3b8', { attr: 'data-type', hl: S.type })}
           <div class="nt"><b>工单口径对齐：</b>系统工单 ${num(tot)} 个 = 客户来信归并 ${num(META.mail_ticket_total)} 个工单号 + 少量仅退款登记单。
             团队看板的「回邮工单量 ${num(META.team_workload)}」是按处理人次累计（同一工单多次跟进会重复计），所以比工单数大。
-            <b>未归因</b>为规则与模型都还没判定的工单，单列不混入客诉。<b>点任一行看该类工单明细。</b></div></div>
+            另有部分内部记录 / 系统噪音工单，不计入分析口径。<b>点任一行看该类工单明细。</b></div></div>
       </div>
 
       ${S.type ? `<div class="cd" style="margin-bottom:14px">
@@ -375,8 +374,8 @@
     const kp = [
       ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
       ['真实资损', usd(A.real), '已交运后退款，货值与运费沉没', 'loss'],
-      ['可干预资损', usd(A.actionable), '供应商 + 物流商 + 客服 + 平台运营', 'loss'],
       ['可追偿金额', usd(A.claimable), `供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}`, 'acc'],
+      ['可理赔占比', pc(A.supClaim, A.supClaim + A.supNoClaim), `供应商责任 ${usd(A.domReal['供应商'] || 0)} 中有凭证的部分`, ''],
     ];
 
     let entity = '';
@@ -568,8 +567,8 @@
     };
 
     return `<div class="sec" id="s3">
-      <div class="sec-h"><span class="n">3</span><h2>可干预资损</h2>
-        <span class="sub">只统计已交运后退款、且有明确责任方可追溯的金额</span><span class="tag">口径：美元</span></div>
+      <div class="sec-h"><span class="n">3</span><h2>可追偿资损</h2>
+        <span class="sub">已交运后退款、责任方明确且有客观凭证可直接发起追偿的金额</span><span class="tag">口径：美元</span></div>
       <div class="k4">${kp.map(([a, b, c, cls]) => `<div class="kp ${cls}"><div class="k">${a}</div><div class="v">${b}</div><div class="s">${esc(c)}</div></div>`).join('')}</div>
 
       <div class="cd" style="margin-bottom:14px">
@@ -581,12 +580,14 @@
               <div class="d">全部退款登记，其中 ${usd(A.preship)} 为发货前取消</div></div>
             <div class="sg ls"><div class="t">真实资损（已交运）</div><div class="v">${usd(A.real)}</div>
               <div class="d">货值与运费已沉没，占退款总额 ${pc(A.real, A.refund)}</div></div>
-            <div class="sg hi"><div class="t">可干预资损</div><div class="v">${usd(A.actionable)}</div>
-              <div class="d">占真实资损 ${pc(A.actionable, A.real)}，仅客户自身原因不可干预</div></div>
+            <div class="sg hi"><div class="t">可追偿金额</div><div class="v">${usd(A.claimable)}</div>
+              <div class="d">占真实资损 ${pc(A.claimable, A.real)}：供应商可理赔 ${usd(A.supClaim)} + 物流商 ${usd(A.domReal['物流商'] || 0)}</div></div>
           </div>
-          ${bars(act, A.actionable, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
-          <div class="mutedline">不可干预（客户自身原因）：<b>${usd(custAmt)}</b>，占真实资损 ${pc(custAmt, A.real)} —— 买错尺码、改主意、主观不喜欢，不列入跨部门追责。</div>
-          <div class="nt"><b>可干预 = 上面四行之和</b>，与「可干预资损」KPI 一致；其中<b>可追偿 = 供应商 + 物流商</b>。
+          ${bars(act, A.claimable, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
+          <div class="mutedline">不可追偿（客户自身原因）：<b>${usd(custAmt)}</b>，占真实资损 ${pc(custAmt, A.real)} —— 买错尺码、改主意、主观不喜欢，不列入追偿。
+            平台运营 <b>${usd(A.domReal['平台运营'] || 0)}</b> 属内部改进项（运费政策 / 优惠券规则），直接内部修复，不产生对外追偿。</div>
+          <div class="nt"><b>可追偿 = 供应商可理赔 + 物流商</b>，每一元都有明确对象：承运商按运单号、供应商按 SKU。
+            供应商责任 ${usd(A.domReal['供应商'] || 0)} 中只有客观缺陷部分（${usd(A.supClaim)}）能拿去理赔，主观预期部分无凭证、不追偿。
             <b>为什么只算已交运：</b>发货前取消只退回客户款项，未产生货值与运费损失，属订单流失；
             已交运后退款，货已在途或已签收，货值与运费无法收回，才是真实资损。</div>
         </div>
@@ -600,25 +601,20 @@
             <div class="grp-h ok">可向供应商理赔 <b>${usd(claimAmt)}</b>
               <span>客观缺陷：有照片 / 有实测 / 页面与实物可对版</span></div>
             ${bars(rClaim, claimAmt, '#b91c1c', { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
-            <div class="grp-h no">不可理赔 · 客户主观预期 <b>${usd(noAmt)}</b>
-              <span>手感 / 厚薄 / 版型 / 色差 / 无法指向缺陷——没有客观依据，工厂不会认</span></div>
-            ${bars(rNo, noAmt, '#94a3b8', { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
             <div class="nt" style="margin-top:12px">
               <b>判定原则：客观可举证才可理赔。</b>
-              成分不符需成分检测报告、颜色色差需色卡对比、手感厚薄属主观——目前均无凭证，暂列不可理赔。
-              <b>尺码：</b>「与尺码表不符」是实测对比，可理赔；「偏大 / 偏小」无实测数据，不可理赔。
+              另有主观预期与无法指向缺陷 <b>${usd(noAmt)}</b>（手感 / 厚薄 / 偏大偏小 / 成分与色差无凭证），无客观依据、工厂不会认，<b>不列入追偿，不在本页展示</b>。
+              成分不符若取得检测报告、色差若取得色卡对比，即可转入可理赔。
               ${META.size_measure_ready
                 ? `<span class="ok">尺码实测已接入 ${num(META.size_measure_n)} 条，自动按 ±3cm 切分。</span>`
-                : `<span class="pend">尺码实测字段已预留（±3cm 阈值），退货仓数据接入后自动切分为「偏差&gt;3cm（可理赔）/ ≤3cm（公差内）」，当前按未实测处理。</span>`}
+                : `<span class="pend">尺码实测字段已预留（±3cm 阈值），退货仓数据接入后「偏大 / 偏小」中实测超 3cm 的部分自动转入可理赔。</span>`}
             </div>
           ` : bars(mk(o => o.claim + o.noclaim), curAmt, DC[cur], { money: true, unit: '笔', attr: 'data-rsn', hl: S.reason })}
           ${S.reason && l3i.length ? `<div class="l3box">
             <div class="ch">${esc(S.reason)} · 具体原因（三级）<span class="hint">点一行下方明细会收到该原因</span></div>
             ${bars(l3i, l3i.reduce((s, x) => s + x[1], 0), '#7da2e8', { money: true, unit: '笔', attr: 'data-l3r', hl: S.l3r })}
           </div>` : ''}
-          <div class="nt">这是「${esc(cur)}」责任下真正要改的东西。
-            ${cur === '供应商' ? '<b>只有上半部分能拿去跟工厂对账</b>；下半部分是客户预期差，推给工厂会被驳。' : ''}
-            <b>点大类</b>会展开三级具体原因，再点三级收窄下方明细。</div>
+          <div class="nt">这是「${esc(cur)}」责任下真正要改的东西，<b>点大类</b>会展开三级具体原因，再点三级收窄下方明细。</div>
         </div>
       </div>
 
@@ -646,10 +642,10 @@
             <td class="num amt loss">${usd2(amt)}</td></tr>`;
         }).join('')}</tbody></table></div></div></div>
 
-      <div class="cd" style="margin-top:14px"><div class="cd-h"><h3>可干预资损 · 原因汇总（跨部门）</h3><span class="u">美元</span>
-        <span class="r">共 ${num(sum.length)} 项原因 · 合计 ${usd(A.actionable)} · 点击切换责任方</span></div>
+      <div class="cd" style="margin-top:14px"><div class="cd-h"><h3>资损原因汇总（跨部门）</h3><span class="u">美元</span>
+        <span class="r">共 ${num(sum.length)} 项原因 · 点击切换责任方</span></div>
         <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
-        <th>责任方</th><th>问题大类</th><th>具体原因</th><th>对接部门</th><th class="num">资损金额</th><th class="num">笔数</th><th class="num">占可干预</th>
+        <th>责任方</th><th>问题大类</th><th>具体原因</th><th>对接部门</th><th class="num">资损金额</th><th class="num">笔数</th><th class="num">是否可追偿</th>
         </tr></thead><tbody>${sum.slice(0, 20).map(([d, l2, l3, v, n]) => `<tr data-tab="${esc(d)}" style="cursor:pointer">
           <td><span class="tg ${d === '供应商' ? 'sup' : d === '物流商' ? 'log' : d === '客服' ? 'cs' : 'ops'}">${esc(d)}</span></td>
           <td class="dim">${esc(l2)}</td>
@@ -657,9 +653,97 @@
           <td class="dim">${esc(DEPT[d] || '—')}</td>
           <td class="num amt loss">${usd2(v)}</td>
           <td class="num dim">${num(n)}</td>
-          <td class="num dim">${pc(v, A.actionable)}</td></tr>`).join('')}</tbody></table></div>
-        <div class="nt">跨部门只看这张表就够：金额最大的原因在顶部，右边是对接部门。
+          <td class="num dim">${(d === '物流商' || (d === '供应商' && CLAIM.has(l3))) ? '<b style="color:#0f766e">✓ 可追偿</b>' : '—'}</td></tr>`).join('')}</tbody></table></div>
+        <div class="nt">跨部门只看这张表就够：金额最大的原因在顶部，右边是对接部门，最后一列标出能否直接发起追偿。
           点行可切到该责任方，再看具体承运商 / SKU / 客服人员与逐单明细。</div></div></div>
+    </div>`;
+  }
+
+  /* ---------- 板块四 · 体验洞察 ---------- */
+  function sec4(A, rows) {
+    const W = [['W1', '11-01', '2026-11-01', '2026-11-07'], ['W2', '11-08', '2026-11-08', '2026-11-14'],
+      ['W3', '11-15', '2026-11-15', '2026-11-21'], ['W4', '11-22', '2026-11-22', '2026-11-30']];
+    const wk = W.map(([nm, lab, a, b]) => {
+      const inW = rows.filter(r => r[1] >= a && r[1] <= b);
+      return [nm, lab,
+        inW.filter(r => dec('type', r[4]) === 'complaint').length,
+        inW.reduce((s, r) => s + (r[2] || 0), 0)];
+    });
+    const maxN = Math.max(...wk.map(w => w[2])) || 1;
+    const maxA = Math.max(...wk.map(w => w[3])) || 1;
+
+    const country = {};
+    for (const r of rows) {
+      if (dec('type', r[4]) !== 'complaint') continue;
+      const co = dec('country', r[10]);
+      if (!co) continue;
+      const o = country[co] || (country[co] = { n: 0, usd: 0 });
+      o.n++; o.usd += r[2] || 0;
+    }
+    const cos = Object.entries(country).sort((a, b) => b[1].usd - a[1].usd).slice(0, 10)
+      .map(([k, v]) => [k, v.usd, v.n, k]);
+    const cosTot = cos.reduce((s, x) => s + x[1], 0);
+
+    // 客诉三级原因 TOP（跨责任方，按件数）
+    const l3all = {};
+    for (const r of rows) {
+      if (dec('type', r[4]) !== 'complaint') continue;
+      const dom = dec('dom', r[5]);
+      if (!dom || dom === '噪音') continue;
+      const k = dec('l3', r[7]);
+      if (!k) continue;
+      const o = l3all[k] || (l3all[k] = { n: 0, dom });
+      o.n++;
+    }
+    const top3 = Object.entries(l3all).sort((a, b) => b[1].n - a[1].n).slice(0, 10)
+      .map(([k, v]) => [k + ' · ' + v.dom, v.n, null, v.dom]);
+
+    // 典型客户原声：金额最大且确实是客户自己说话的客诉（剔除引用客服邮件的线程）
+    const voiceOk = t => t && !/^\s*\[/.test(t) && !/Customer Service Team|wrote\s*:|@\w+\.\w+|Hi\s+\w+,/i.test(t.slice(0, 120));
+    const voices = rows.filter(r => dec('type', r[4]) === 'complaint'
+        && voiceOk(r[14] || '') && (r[14] || '').length > 20)
+      .sort((a, b) => (b[2] || 0) - (a[2] || 0)).slice(0, 6);
+
+    const compTot = rows.filter(r => dec('type', r[4]) === 'complaint').length;
+    const refTot = rows.filter(r => dec('type', r[4]) === 'complaint').reduce((s, r) => s + (r[2] || 0), 0);
+
+    return `<div class="sec" id="s4">
+      <div class="sec-h"><span class="n">4</span><h2>体验洞察</h2>
+        <span class="sub">从工单与退款中提炼趋势、地域与原声，驱动产品与服务改进</span><span class="tag">口径：混合</span></div>
+      <div class="k4">
+        <div class="kp"><div class="k">客诉总量</div><div class="v">${num(compTot)}</div><div class="s">占有效诉求第一位的体验信号</div></div>
+        <div class="kp acc"><div class="k">客诉退款额</div><div class="v">${usd(refTot)}</div><div class="s">客诉关联工单的退款合计</div></div>
+        <div class="kp"><div class="k">最大客诉来源国</div><div class="v">${esc(cos[0] ? cos[0][0] : '—')}</div><div class="s">${cos[0] ? `${usd(cos[0][1])} · ${num(cos[0][2])} 单` : ''}</div></div>
+        <div class="kp"><div class="k">最高频具体问题</div><div class="v" style="font-size:20px;padding-top:10px">${esc(top3[0] ? top3[0][0].split(' · ')[0] : '—')}</div><div class="s">${top3[0] ? `${num(top3[0][1])} 单 · ${top3[0][0].split(' · ')[1]}责任` : ''}</div></div>
+      </div>
+
+      <div class="g2" style="margin-bottom:14px">
+        <div class="cd"><div class="cd-h"><h3>周趋势 · 客诉量与退款额</h3><span class="u">11 月</span></div>
+          <div class="cd-b" style="padding-top:8px"><table class="tb"><thead><tr>
+            <th>周</th><th class="num">客诉单量</th><th style="width:42%">客诉量</th><th class="num">退款额</th><th style="width:30%">退款额</th></tr></thead><tbody>
+            ${wk.map(([nm, lab, n, a]) => `<tr>
+              <td><b>${nm}</b> <span class="dim" style="font-size:11px">${lab}</span></td>
+              <td class="num">${num(n)}</td>
+              <td><div class="tk"><div class="fl" style="width:${Math.max(2, n / maxN * 100)}%;background:#c0392b"></div></div></td>
+              <td class="num">${usd(a)}</td>
+              <td><div class="tk"><div class="fl" style="width:${Math.max(2, a / maxA * 100)}%;background:#b45309"></div></div></td>
+            </tr>`).join('')}</tbody></table>
+            <div class="nt">客诉量与退款额按周对照：看问题是在收敛还是扩大。周度点击筛选在顶部「周度」模式下可用。</div></div></div>
+        <div class="cd"><div class="cd-h"><h3>目的国 · 客诉退款 TOP 10</h3><span class="u">美元</span></div>
+          <div class="cd-b">${bars(cos, cosTot, '#0f766e', { money: true, unit: '单' })}
+            <div class="nt">哪个国家亏钱最多一目了然——某国集中偏高时，优先查该国线路与尺码习惯（欧美尺码偏差客诉显著更多）。</div></div></div>
+      </div>
+
+      <div class="g2">
+        <div class="cd"><div class="cd-h"><h3>客户在抱怨什么 · 具体问题 TOP 10</h3><span class="u">客诉件数 · 跨责任方</span></div>
+          <div class="cd-b">${bars(top3, top3.reduce((s, x) => s + x[1], 0), n => DC[n.split(' · ')[1]] || '#475569')}
+            <div class="nt">跨责任方合并排序：这张图回答「客户最不满的十件事」。改进优先级按这张图的顺序定。</div></div></div>
+        <div class="cd"><div class="cd-h"><h3>典型客户原声</h3><span class="u">退款额最大的客诉</span></div>
+          <div class="cd-b" style="padding-top:6px">${voices.map(r => `
+            <div class="vc"><div class="q">「${esc((r[14] || '').slice(0, 150))}」</div>
+            <div class="m">${esc(r[0])} · ${esc(r[1] || '')} · ${dec('l3', r[7]) || '—'} · 退款 ${usd(r[2] || 0)}</div></div>`).join('') || '<div class="empty">无数据</div>'}
+            <div class="nt">原话直接从客诉工单里取，按退款额降序。汇报时引用客户自己的话，比百分比更有说服力。</div></div></div>
+      </div>
     </div>`;
   }
 
@@ -667,7 +751,7 @@
   function render() {
     const rows = pick();
     const A = calc(rows);
-    $('content').innerHTML = sec1(A, rows) + sec2(A, rows) + sec3(A, rows) +
+    $('content').innerHTML = sec1(A, rows) + sec2(A, rows) + sec3(A, rows) + sec4(A, rows) +
       `<div class="nt" style="margin-bottom:28px">数据周期 ${S.from} ~ ${S.to}｜金额单位 USD（退款登记表为订单原币，已按币种折算）｜
         归因覆盖 ${META.coverage}%（${num(META.attributed)} / ${num(META.mail_ticket_total)} 工单）｜生成于 ${META.generated}</div>`;
 

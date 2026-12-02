@@ -239,3 +239,8 @@ nav a::after{content:"→";margin-left:auto;font-size:12px;opacity:.5}
   border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:7px 11px}
 .tb tr.grp td b{color:var(--loss);font-size:12.5px;margin-left:4px}
 .tb tr.grp td .qty{font-weight:600;color:var(--mut);font-size:11px;margin-left:10px;white-space:nowrap}
+
+/* 板块四 · 客户原声 */
+.vc{border-left:3px solid var(--acc);background:#f8fafc;border-radius:0 8px 8px 0;padding:9px 12px;margin-bottom:10px}
+.vc .q{font-size:12.5px;line-height:1.55;color:var(--ink)}
+.vc .m{font-size:11px;color:var(--mut);margin-top:5px}
