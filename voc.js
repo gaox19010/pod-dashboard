@@ -58,7 +58,7 @@
       typeN: {}, domN: {}, tree: {}, refund: 0, real: 0, actionable: 0, claimable: 0, preship: 0,
       domReal: {}, domSub: {}, domReason: {}, domReason3: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {},
       supClaim: 0, supNoClaim: 0,
-      pre: { n: 0, usd: 0, byDom: {}, byL3: {}, bySpd: {} }
+      pre: { n: 0, usd: 0, byDom: {}, byL3: {}, bySpd: {}, byFast: {} }
     };
     DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; A.domReason[d] = {}; A.domReason3[d] = {}; });
 
@@ -108,6 +108,10 @@
             : dt <= 7 ? '4–7 天' : dt <= 14 ? '8–14 天' : '>14 天 · 定制生产期';
           const ps = A.pre.bySpd[spd] || (A.pre.bySpd[spd] = { usd: 0, n: 0 });
           ps.usd += v; ps.n++;
+          if (dt >= 0 && dt < 1) {
+            const pf = A.pre.byFast[al3] || (A.pre.byFast[al3] = { usd: 0, n: 0 });
+            pf.usd += v; pf.n++;
+          }
           continue;
         }
         A.real += v;
@@ -253,7 +257,15 @@
     '运输丢件': ['体验', '催物流 + 补发'],
     '运输超期': ['体验', '催物流 + 补发'],
     '无法派送': ['体验', '催物流 + 补发'],
-    '需备注': ['备注', '备注模板必填，先补全再判定']
+    '需备注': ['备注', '备注模板必填，先补全再判定'],
+    '已收货·误标发货前': ['误标', '非挽单：客户实际已收货，走售后纠纷流程'],
+    '等太久/未收到取消': ['回转', '生产进度播报 + 小额补偿券挽留'],
+    '下错单/重复/地址错': ['回转', '免费改地址 / 取消重下'],
+    '怕不合身（未收货）': ['回转', '尺码顾问：按身高体重推荐码数，换码不退款'],
+    '价格与折扣不满': ['回转', '补差价 / 优惠券'],
+    '看到差评/担心质量': ['回转', '展示实拍图与真实评价，打消顾虑'],
+    '改主意/不需要了': ['回转', '换款 / 优惠券挽留，换款不退款'],
+    '未说明原因（询问一轮）': ['回转', '询问一轮，找到原因再挽留']
   };
   const PRE_SPD = [['<1 天 · 冲动取消窗', 0, 0], ['1–3 天 · 黄金挽留窗', 1, 3], ['4–7 天', 4, 7], ['8–14 天', 8, 14], ['>14 天 · 定制生产期', 15, 9999], ['未解析', -1, -1]];
   function preSpdItems(A) {
@@ -271,6 +283,7 @@
       const tg = (PRE_ACT[k] || ['回转'])[0];
       const b = tg === '源头' ? '产品与描述 · 源头治理（客服难回转）'
         : tg === '体验' ? '物流与政策 · 体验修复'
+        : tg === '误标' ? '已收货误标 · 走售后（非挽单）'
         : tg === '备注' ? '其他 · 需备注补全'
         : '可回转 · 客服挽单窗口';
       const o = g[b] || (g[b] = { usd: 0, n: 0 });
@@ -281,6 +294,13 @@
   }
   function preTable(A) {
     return Object.entries(A.pre.byL3).sort((a, b) => b[1].usd - a[1].usd).slice(0, 14)
+      .map(([k, v]) => {
+        const m = PRE_ACT[k] || ['回转', '解决客户问题后挽留'];
+        return { l3: k, usd: v.usd, n: v.n, tag: m[0], act: m[1] };
+      });
+  }
+  function preFast(A) {
+    return Object.entries(A.pre.byFast).sort((a, b) => b[1].usd - a[1].usd)
       .map(([k, v]) => {
         const m = PRE_ACT[k] || ['回转', '解决客户问题后挽留'];
         return { l3: k, usd: v.usd, n: v.n, tag: m[0], act: m[1] };
@@ -368,10 +388,27 @@
               <td>${esc(x.l3)}</td>
               <td class="num dim">${num(x.n)}</td>
               <td class="num amt loss">${usd2(x.usd)}</td>
-              <td>${x.tag === '回转' ? '<b style="color:#1e40af">✓ 可回转</b>' : x.tag === '源头' ? '<b style="color:#c0392b">源头治理</b>' : x.tag === '体验' ? '<span style="color:#b45309">体验修复</span>' : '备注补全'}</td>
+              <td>${x.tag === '回转' ? '<b style="color:#1e40af">✓ 可回转</b>' : x.tag === '源头' ? '<b style="color:#c0392b">源头治理</b>' : x.tag === '体验' ? '<span style="color:#b45309">体验修复</span>' : x.tag === '误标' ? '<span style="color:#94a3b8">误标 · 非挽单</span>' : '备注补全'}</td>
               <td class="dim" style="font-size:11.5px">${esc(x.act)}</td>
             </tr>`).join('')}
           </tbody></table></div>
+          ${(() => {
+            const fast = preFast(A);
+            if (!fast.length) return '';
+            const fTot = fast.reduce((s, x) => s + x.usd, 0);
+            const fN = fast.reduce((s, x) => s + x.n, 0);
+            return `<div style="margin-top:14px"><div class="ch" style="margin-bottom:8px">&lt;1 天冲动取消 · 原因细分（确认邮件文案依据） · ${num(fN)} 单 ${usd(fTot)}</div>
+            <div class="tw" style="max-height:260px"><table class="tb"><thead><tr>
+              <th>冲动取消原因</th><th class="num">笔数</th><th class="num">金额</th><th>确认邮件文案方向</th>
+            </tr></thead><tbody>
+              ${fast.map(x => `<tr>
+                <td>${esc(x.l3)}</td>
+                <td class="num dim">${num(x.n)}</td>
+                <td class="num amt loss">${usd2(x.usd)}</td>
+                <td class="dim" style="font-size:11.5px">${esc(x.act)}</td>
+              </tr>`).join('')}
+            </tbody></table></div></div>`;
+          })()}
           <div class="nt" style="margin-top:12px"><b>挽单规则（现行）：</b>
             客户来信距下单 <b>&lt;1 天</b>：除可回转原因外直接取消，人工挽单不介入——拦截靠<b>下单后自动确认邮件</b>（尺码确认 + 改款入口），把冲动取消挡在付款后 1 小时内；
             <b>&gt;1 天</b>：全部可挽留——<b>有具体原因就解决客户问题</b>（免费换码 / 换款 / 补差价 / 催物流），<b>没有具体原因就询问一轮</b>，找到原因再挽留。
