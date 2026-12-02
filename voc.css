@@ -192,3 +192,21 @@ nav a::after{content:"→";margin-left:auto;font-size:12px;opacity:.5}
 .bl .nm s{display:block;font-size:10px;color:var(--dim);text-decoration:none;font-weight:400;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .bl .r:has(s){padding:5px 6px}
+
+/* 不可干预脚注行 */
+.mutedline{margin-top:10px;padding:8px 12px;background:#f8fafd;border:1px dashed var(--line);
+  border-radius:7px;font-size:11.5px;color:var(--mut);line-height:1.6}
+.mutedline b{color:var(--ink2);font-weight:700}
+
+/* 筛选芯片 */
+.fchip{display:inline-flex;align-items:center;gap:7px;background:var(--accbg);color:var(--acc);
+  border:1px solid #cfdcf7;border-radius:20px;padding:2px 6px 2px 11px;font-size:11px;font-weight:600;margin-right:9px}
+.fchip b{font-weight:700}
+.fchip i{cursor:pointer;font-style:normal;width:15px;height:15px;line-height:14px;text-align:center;
+  border-radius:50%;background:#fff;color:var(--acc);font-size:12px;border:1px solid #cfdcf7}
+.fchip i:hover{background:var(--acc);color:#fff}
+
+/* 表格行下钻 */
+.tb tbody tr[data-ent]{cursor:pointer}
+.tb tbody tr[data-ent]:hover td{background:#f2f6fd}
+.tb tbody tr.on td{background:var(--accbg)!important;box-shadow:inset 0 0 0 1px #cfdcf7}

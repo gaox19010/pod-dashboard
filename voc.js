@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const D = window.VOC_DATA || {}, DX = D.dicts || {}, R = D.rows || [], META = D.meta || {}, SM = D.skuMeta || {};
+  const CN = window.VOC_AGENT_CN || {};
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dec = (d, i) => (i >= 0 && DX[d] && DX[d][i]) || '';
@@ -8,18 +9,27 @@
   const usd2 = v => '$' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const num = v => (Number(v) || 0).toLocaleString('en-US');
   const pc = (a, b) => (b > 0 ? (a / b * 100).toFixed(1) + '%' : '—');
+  const agName = n => (CN[n] ? CN[n] + '（' + n + '）' : n);
 
   const DOMS = ['供应商', '物流商', '客服', '客户', '平台运营'];
+  const ACT = ['供应商', '物流商', '客服', '平台运营'];   // 可干预
   const DC = { '供应商': '#c0392b', '物流商': '#b45309', '客服': '#6d28d9', '客户': '#1e40af', '平台运营': '#0f766e' };
   const TYPES = { complaint: '客诉', inquiry: '咨询', request: '服务请求', noise: '噪音' };
   const TYPE_ORDER = ['complaint', 'inquiry', 'request', 'noise'];
-  const TCOL = { '客诉': '#c0392b', '咨询': '#64748b', '服务请求': '#94a3b8', '噪音': '#cbd5e1' };
+  const TCOL = { '客诉': '#c0392b', '咨询': '#64748b', '服务请求': '#94a3b8', '噪音': '#cbd5e1', '未归因': '#e2e8f0' };
   const PRE = '发货前';
   const ENT_LABEL = { '物流商': '五级 · 承运商', '供应商': '五级 · SKU', '客服': '五级 · 客服人员', '客户': '五级 · 店铺', '平台运营': '五级 · 店铺' };
 
-  const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', l2: '', l3: '', tab: 'sup', day: '' };
+  const S = { mode: 'month', from: '2026-11-01', to: '2026-11-30', shop: 'all', dom: '', l2: '', l3: '', tab: 'sup', ent: '', ent2: '' };
 
-  /* ---------- 数据 ---------- */
+  /* ---------- 实体取键（下钻与明细共用） ---------- */
+  function entOf(r, dom) {
+    if (dom === '物流商') return dec('carrier', r[17]);
+    if (dom === '供应商') return (r[18] || '').split(',')[0];
+    if (dom === '客服') return dec('agent', r[12]);
+    return dec('shop', r[11]).replace(' -pod', '') || r[19];
+  }
+
   function pick() {
     const o = [];
     for (const r of R) {
@@ -31,11 +41,10 @@
     return o;
   }
 
-  function calc(rows, baseRows) {
+  function calc(rows) {
     const A = {
       typeN: {}, domN: {}, tree: {}, refund: 0, real: 0, actionable: 0, claimable: 0, preship: 0,
-      domReal: {}, domSub: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {},
-      daily: {}, dailyBase: {}, carTk: 0, carMiss: 0
+      domReal: {}, domSub: {}, carrier: {}, sku: {}, agent: {}, shopN: {}, countryN: {}, daily: {}
     };
     DOMS.forEach(d => { A.domN[d] = 0; A.tree[d] = { n: 0, l2: {} }; A.domReal[d] = 0; A.domSub[d] = {}; });
 
@@ -64,7 +73,6 @@
 
       const tTot = r[2] || 0, car = dec('carrier', r[17]), sl = r[20] || [];
       const ks = (r[18] || '').split(',').filter(Boolean);
-      let logHit = false;
       for (const a of r[13]) {
         const ad = dec('dom', a[0]), st = dec('stage', a[1]), v = a[2], rs = dec('rsub', a[3]);
         A.refund += v;
@@ -73,19 +81,17 @@
         if (ad === '不可归因') continue;
         A.domReal[ad] = (A.domReal[ad] || 0) + v;
         A.domSub[ad][rs] = (A.domSub[ad][rs] || 0) + v;
-        if (ad === '供应商' || ad === '物流商' || ad === '客服') A.actionable += v;
+        if (ACT.indexOf(ad) >= 0) A.actionable += v;
         if (ad === '供应商' || ad === '物流商') A.claimable += v;
 
-        if (ad === '物流商') {
-          logHit = true;
-          if (car) { const o = A.carrier[car] || (A.carrier[car] = { usd: 0, n: 0 }); o.usd += v; o.n++; }
+        if (ad === '物流商' && car) {
+          const o = A.carrier[car] || (A.carrier[car] = { usd: 0, n: 0 }); o.usd += v; o.n++;
         }
         if (ad === '供应商') {
           if (sl.length) {
             for (const pr of sl) {
-              const k = pr[0], sv = pr[1];
-              const o = A.sku[k] || (A.sku[k] = { usd: 0, n: 0 });
-              o.usd += tTot > 0 ? sv * (v / tTot) : sv / sl.length;
+              const o = A.sku[pr[0]] || (A.sku[pr[0]] = { usd: 0, n: 0 });
+              o.usd += tTot > 0 ? pr[1] * (v / tTot) : pr[1] / sl.length;
               o.n++;
             }
           } else if (ks.length) {
@@ -100,12 +106,10 @@
           if (ag) { const o = A.agent[ag] || (A.agent[ag] = { usd: 0, n: 0 }); o.usd += v; o.n++; }
         }
       }
-      if (logHit) { if (car) A.carTk++; else A.carMiss++; }
     }
     return A;
   }
 
-  /* 日趋势基数：单日筛选时仍展示全月，保证可回溯 */
   function baseDaily() {
     const o = {};
     for (const r of R) {
@@ -132,7 +136,6 @@
     }).join('') + '</div>';
   }
 
-  /* 日趋势：带数字、可点选 */
   function trend(daily) {
     const ks = Object.keys(daily).sort();
     if (!ks.length) return '<div class="empty">无数据</div>';
@@ -147,18 +150,25 @@
     }).join('')}</div>`;
   }
 
+  function chipFilter(label, clearAttr) {
+    return `<span class="fchip">已筛选 <b>${esc(label)}</b><i ${clearAttr}>×</i></span>`;
+  }
+
   /* ---------- 板块一 ---------- */
-  function sec1(A) {
-    const tot = Object.values(A.typeN).reduce((a, b) => a + b, 0);
+  function sec1(A, rows) {
+    const tot = rows.length;
+    const attr = Object.values(A.typeN).reduce((a, b) => a + b, 0);
+    const unattr = tot - attr;
     const items = TYPE_ORDER.filter(t => A.typeN[t]).map(t => [TYPES[t], A.typeN[t], null, t]);
+    if (unattr > 0) items.push(['未归因', unattr, null, 'none']);
     const shops = Object.entries(A.shopN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k.replace(' -pod', ''), v, null, k]);
     const cos = Object.entries(A.countryN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, v, null, k]);
     const comp = A.typeN['complaint'] || 0;
     const kp = [
-      ['已归因工单', num(tot), `POD 来信 ${num(META.ticket_total)} 单 · 覆盖率 ${META.coverage}%`, ''],
-      ['客诉工单', num(comp), `占已归因 ${pc(comp, tot)} · 占 11 月 POD 订单 ${pc(comp, META.nov_orders || 0)}`, 'acc'],
-      ['咨询工单', num(A.typeN['inquiry'] || 0), '仅询问进度或政策，未表达不满', ''],
-      ['服务请求', num(A.typeN['request'] || 0), '改地址、取消、改单等履约前操作', ''],
+      ['系统工单总量', num(tot), `客户来信 ${num(META.mail_ticket_total)} 个工单号 · 团队处理量 ${num(META.team_workload)} 人次`, ''],
+      ['已归因工单', num(attr), `占系统工单 ${pc(attr, tot)} · 未归因 ${num(unattr)} 单`, 'acc'],
+      ['客诉工单', num(comp), `占已归因 ${pc(comp, attr)} · 占 11 月订单 ${pc(comp, META.nov_orders || 0)}`, 'acc'],
+      ['咨询工单', num(A.typeN['inquiry'] || 0), `服务请求 ${num(A.typeN['request'] || 0)} · 噪音 ${num(A.typeN['noise'] || 0)}`, ''],
     ];
     const isDay = S.from === S.to;
     return `<div class="sec" id="s1">
@@ -169,8 +179,9 @@
       <div class="cd" style="margin-bottom:14px">
         <div class="cd-h"><h3>诉求性质构成</h3><span class="u">工单数</span><span class="r">合计 ${num(tot)} 单</span></div>
         <div class="cd-b">${bars(items, tot, n => TCOL[n] || '#94a3b8')}
-          <div class="nt">客诉是唯一需要归因与追偿的部分。咨询与服务请求合计 ${pc((A.typeN['inquiry'] || 0) + (A.typeN['request'] || 0), tot)}，
-            客户并未表达不满，<b>不计入客诉结构</b>。噪音为广告、退信与系统通知。</div></div>
+          <div class="nt"><b>工单口径对齐：</b>系统工单 ${num(tot)} 个 = 客户来信归并 ${num(META.mail_ticket_total)} 个工单号 + 少量仅退款登记单。
+            团队看板的「回邮工单量 ${num(META.team_workload)}」是按处理人次累计（同一工单多次跟进会重复计），所以比工单数大。
+            <b>未归因</b>为规则与模型都还没判定的工单，单列不混入客诉。</div></div>
       </div>
 
       <div class="cd" style="margin-bottom:14px">
@@ -205,20 +216,20 @@
     const isSku = dom === '供应商';
     const enti = Object.entries(n2.ent || n3.ent)
       .filter(([k]) => !/未导出|未上传|未匹配|未识别/.test(k))
-      .sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k, v]) => {
-      if (isSku && k !== '未识别') {
-        const m = SM[k] || [];
-        return [k, v, null, k, (m[0] || '').slice(0, 26)];
-      }
-      return [k, v, null, k];
-    });
+      .sort((a, b) => b[1] - a[1]).slice(0, 18).map(([k, v]) => {
+        if (isSku) {
+          const m = SM[k] || [];
+          return [k, v, null, k, (m[0] || '').slice(0, 26)];
+        }
+        return [dom === '客服' ? agName(k) : k, v, null, k];
+      });
     const nEnt = enti.reduce((s, x) => s + x[1], 0);
-    const GAPRE = /未导出|未上传|未匹配|未识别/;
 
-    const det = rows.filter(r => dec('type', r[4]) === 'complaint' && dec('dom', r[5]) === dom).slice(0, 40);
-    const compTot = rows.filter(r => dec('type', r[4]) === 'complaint').length;
-
-    const kpi = [['客诉总量', num(tot), `占已归因工单 ${pc(tot, compTot + (rows.filter(r => dec('type', r[4]) && dec('type', r[4]) !== 'complaint').length))}`, 'acc']]
+    let det = rows.filter(r => dec('type', r[4]) === 'complaint' && dec('dom', r[5]) === dom);
+    if (S.ent2) det = det.filter(r => (r[19] || '') === S.ent2);
+    det = det.slice(0, 60);
+    const attr = Object.values(A.typeN).reduce((a, b) => a + b, 0);
+    const kpi = [['客诉总量', num(tot), `占已归因 ${pc(tot, attr)}`, 'acc']]
       .concat(items.slice(0, 3).map(x => [x[0] + '责任', num(x[1]), `占客诉 ${pc(x[1], tot)}`, '']));
 
     return `<div class="sec" id="s2">
@@ -246,14 +257,15 @@
             <div><div class="ch">四级 · 具体表现</div>${bars(l4i, n3.n, '#a9c1f0')}</div>
           </div>
           <div class="entbox">
-            <div class="ch">${esc(ENT_LABEL[dom] || '五级 · 实体')}<span class="hint">—— 当前「${esc(curL2 || '全部')}」下的实体分布，按件数降序</span></div>
-            ${bars(enti, nEnt, '#475569')}
+            <div class="ch">${esc(ENT_LABEL[dom] || '五级 · 实体')}
+              <span class="hint">—— 当前「${esc(curL2 || '全部')}」下的实体分布，按件数降序，点击看明细</span></div>
+            ${bars(enti, nEnt, '#475569', { attr: 'data-ent2', hl: S.ent2 })}
           </div>
         </div>
       </div>
 
       <div class="cd"><div class="cd-h"><h3>客诉明细 · ${esc(dom)}</h3><span class="u">可核查</span>
-        <span class="r">显示 ${det.length} 条 · 工单号可在回邮系统反查</span></div>
+        <span class="r">${S.ent2 ? chipFilter(S.ent2, 'data-clr2') : ''}显示 ${det.length} 条 · 工单号可在回邮系统反查</span></div>
         <div class="cd-b" style="padding-top:12px">
         <div class="tw"><table class="tb"><thead><tr>
           <th>工单号</th><th>日期</th><th>店铺</th><th>二级</th><th>三级</th><th>四级</th><th>五级实体</th><th>客户原话</th>
@@ -264,7 +276,7 @@
           <td>${esc(dec('l2', r[6]))}</td>
           <td>${esc(dec('l3', r[7]))}</td>
           <td class="dim">${esc(dec('l4', r[8]))}</td>
-          <td class="mono dim">${esc(r[19] || '—')}</td>
+          <td class="mono dim">${esc(dom === '客服' ? agName(r[19]) : (r[19] || '—'))}</td>
           <td style="max-width:300px;font-size:11.5px;color:var(--mut)">${esc((r[14] || '').slice(0, 80))}</td>
         </tr>`).join('')}</tbody></table></div></div></div>
     </div>`;
@@ -272,14 +284,15 @@
 
   /* ---------- 板块三 ---------- */
   function sec3(A, rows) {
-    const doms = DOMS.filter(d => A.domReal[d] > 0).map(d => [d, A.domReal[d], null, d]).sort((a, b) => b[1] - a[1]);
-    const cur = S.tab && A.domReal[S.tab] > 0 ? S.tab : (doms[0] ? doms[0][0] : '供应商');
+    const act = ACT.filter(d => A.domReal[d] > 0).map(d => [d, A.domReal[d], null, d]).sort((a, b) => b[1] - a[1]);
+    const cur = S.tab && A.domReal[S.tab] > 0 ? S.tab : (act[0] ? act[0][0] : '供应商');
     const curAmt = A.domReal[cur] || 0;
+    const custAmt = A.domReal['客户'] || 0;
 
     const kp = [
       ['退款总额', usd(A.refund), `含发货前取消 ${usd(A.preship)}，非真实损失`, ''],
       ['真实资损', usd(A.real), '已交运后退款，货值与运费沉没', 'loss'],
-      ['可干预资损', usd(A.actionable), '责任方可追溯：供应商 / 物流商 / 客服', 'loss'],
+      ['可干预资损', usd(A.actionable), '供应商 + 物流商 + 客服 + 平台运营', 'loss'],
       ['可追偿金额', usd(A.claimable), '供应商 + 物流商，可对外索赔', 'acc'],
     ];
 
@@ -288,43 +301,42 @@
       const it = Object.entries(A.carrier).sort((a, b) => b[1].usd - a[1].usd)
         .map(([k, v]) => [k, v.usd, v.n, k]);
       const known = it.reduce((s, x) => s + x[1], 0);
-      const missPct = curAmt ? (1 - known / curAmt) * 100 : 0;
       entity = `<div class="cd"><div class="cd-h"><h3>承运商资损归集</h3><span class="u">美元</span>
-        <span class="r">可归集 ${usd(known)} / ${usd(curAmt)} · 按金额降序</span></div><div class="cd-b">
-        ${bars(it, known, '#b45309', { money: true })}
-        <div class="nt">物流商责任最终落到<b>具体承运商</b>，每一行都是可发起索赔的主体，按资损金额从高到低排序。
+        <span class="r">可归集 ${usd(known)} / ${usd(curAmt)} · 按金额降序 · 点击看明细</span></div><div class="cd-b">
+        ${bars(it, known, '#b45309', { money: true, attr: 'data-ent', hl: S.ent })}
+        <div class="nt">物流商责任最终落到<b>具体承运商</b>，每一行都是可发起索赔的主体。
           承运商按运单号确定：优先用订单承运商，订单缺失时从客户或客服正文里抓运单号匹配马帮运单库。
-          另有 <b>${usd(curAmt - known)}（${missPct.toFixed(1)}%）</b>找不到承运商，不入图，需补单号后才能索赔。</div></div></div>`;
+          另有 <b>${usd(curAmt - known)}（${pc(curAmt - known, curAmt)}）</b>找不到承运商，<b>不入图也不入明细</b>，需补单号后才能索赔。</div></div></div>`;
     } else if (cur === '供应商') {
       const all = Object.entries(A.sku).sort((a, b) => b[1].usd - a[1].usd);
       const it = all.slice(0, 20);
       entity = `<div class="cd"><div class="cd-h"><h3>SKU 资损归集 TOP 20</h3><span class="u">美元</span>
-        <span class="r">共 ${num(all.length)} 个 SKU · 合计 ${usd(curAmt)}</span></div>
+        <span class="r">共 ${num(all.length)} 个 SKU · 合计 ${usd(curAmt)} · 点击看明细</span></div>
         <div class="cd-b" style="padding-top:12px"><div class="tw"><table class="tb"><thead><tr>
-        <th>SKU</th><th>商品名称</th><th>店铺</th><th class="num">资损单量</th><th class="num">资损金额</th><th class="num">参考单价</th><th class="num">资损金额/单价</th></tr></thead><tbody>
+        <th>SKU</th><th>商品名称</th><th>店铺</th><th class="num">资损单量</th><th class="num">资损金额</th><th class="num">参考单价</th><th class="num">≈件数</th></tr></thead><tbody>
         ${it.map(([k, v]) => {
           const m = SM[k] || [];
           const up = Number(m[2]) || 0;
-          return `<tr><td class="mono">${esc(k)}</td>
+          const on = S.ent === k ? ' class="on"' : '';
+          return `<tr${on} data-ent="${esc(k)}" style="cursor:pointer"><td class="mono">${esc(k)}</td>
             <td>${esc((m[0] || '—').slice(0, 40))}</td>
             <td class="dim">${esc((m[1] || '—').replace(' -pod', ''))}</td>
             <td class="num">${num(v.n)}</td>
             <td class="num amt loss">${usd2(v.usd)}</td>
             <td class="num dim">${up ? usd2(up) : '—'}</td>
-            <td class="num">${up ? (v.usd / up).toFixed(1) + ' 件' : '—'}</td></tr>`;
+            <td class="num">${up ? (v.usd / up).toFixed(1) : '—'}</td></tr>`;
         }).join('')}</tbody></table></div>
         <div class="nt">供应商责任最终落到<b>具体 SKU</b>：这是向工厂对账、改款、改描述的入口。
-          金额按订单明细的<b>实际货值（单价 × 件数）占比</b>分摊，不再按件数均分，所以与真实订单金额一致。
-          <b>资损金额/单价</b>即相当于多少件货值，便于判断一个链接到底亏了几件。
-          接入供应商映射后可追加供应商名称与合同条款列。</div></div></div>`;
+          金额按订单明细的<b>实际货值（单价 × 件数）占比</b>分摊，不按件数均分，与真实订单金额一致。</div></div></div>`;
     } else if (cur === '客服') {
-      const it = Object.entries(A.agent).sort((a, b) => b[1].usd - a[1].usd).slice(0, 15).map(([k, v]) => [k, v.usd, v.n, k]);
+      const it = Object.entries(A.agent).sort((a, b) => b[1].usd - a[1].usd).slice(0, 15)
+        .map(([k, v]) => [agName(k), v.usd, v.n, k]);
       entity = `<div class="cd"><div class="cd-h"><h3>客服人员让利归集</h3><span class="u">美元</span>
-        <span class="r">合计 ${usd(curAmt)}</span></div><div class="cd-b">
-        ${bars(it, curAmt, '#6d28d9', { money: true })}
+        <span class="r">合计 ${usd(curAmt)} · 点击看明细</span></div><div class="cd-b">
+        ${bars(it, curAmt, '#6d28d9', { money: true, attr: 'data-ent', hl: S.ent })}
         <div class="nt">政策外让利＝客户自身原因（买错尺码、改主意、以差评施压）却给了 100% 全额退款，
-          按政策只需安抚 ${META.policy_max}%，超出部分记在客服。发货前取消给全额属正常流程，不计入。
-          <b>注意口径差异：</b>这 ${usd(curAmt)} 来自 176 单退款工单，与板块二的 69 单客服服务投诉<b>不是同一批</b>——
+          按政策只需安抚 ${META.policy_max}%，超出部分记在客服。
+          <b>口径差异：</b>这 ${usd(curAmt)} 来自退款工单，与板块二的客服服务投诉（${num(A.domN['客服'] || 0)} 单）<b>不是同一批</b>——
           前者是钱（多退了），后者是态度与时效（没退钱）。</div></div></div>`;
     } else {
       const it = Object.entries(A.domSub[cur] || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, null, k]);
@@ -333,15 +345,17 @@
         <div class="cd-b">${bars(it, curAmt, DC[cur], { money: true })}</div></div>`;
     }
 
-    // 明细：实体列随责任方切换
-    const det = rows.filter(r => r[13].some(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur))
-      .sort((a, b) => b[2] - a[2]).slice(0, 50);
+    let det = rows.filter(r => r[13].some(a => dec('stage', a[1]) !== PRE && dec('dom', a[0]) === cur));
+    if (S.ent) det = det.filter(r => entOf(r, cur) === S.ent);
+    // 找不到承运商 / 无 SKU 的，不展示
+    if (cur === '物流商') det = det.filter(r => dec('carrier', r[17]));
+    if (cur === '供应商') det = det.filter(r => (r[18] || '').split(',')[0]);
+    det = det.sort((a, b) => b[2] - a[2]).slice(0, 50);
+
     const entCol = { '物流商': '承运商', '供应商': 'SKU', '客服': '客服人员', '客户': '店铺', '平台运营': '店铺' }[cur] || '实体';
     const entVal = r => {
-      if (cur === '物流商') return dec('carrier', r[17]) || dec('logent', r[21]) || '未识别';
-      if (cur === '供应商') return (r[18] || '').split(',')[0] || '—';
-      if (cur === '客服') return dec('agent', r[12]) || '—';
-      return dec('shop', r[11]).replace(' -pod', '') || r[19] || '—';
+      const v = entOf(r, cur);
+      return cur === '客服' ? agName(v) : (v || '—');
     };
 
     return `<div class="sec" id="s3">
@@ -359,21 +373,20 @@
             <div class="sg ls"><div class="t">真实资损（已交运）</div><div class="v">${usd(A.real)}</div>
               <div class="d">货值与运费已沉没，占退款总额 ${pc(A.real, A.refund)}</div></div>
             <div class="sg hi"><div class="t">可干预资损</div><div class="v">${usd(A.actionable)}</div>
-              <div class="d">占真实资损 ${pc(A.actionable, A.real)}，客户自身原因不可干预</div></div>
+              <div class="d">占真实资损 ${pc(A.actionable, A.real)}，仅客户自身原因不可干预</div></div>
           </div>
-          ${bars(doms, A.real, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
-          <div class="nt"><b>口径差异：</b>板块二按<b>件数</b>统计，每单客诉只归一个主责任方；板块三按<b>金额</b>统计，
-            一笔退款可能拆到两个责任方（如客户原因全额退款，20% 计客户、80% 计客服），因此金额口径下的件数会比件数口径多。
+          ${bars(act, A.actionable, n => DC[n], { attr: 'data-tab', hl: cur, money: true })}
+          <div class="mutedline">不可干预（客户自身原因）：<b>${usd(custAmt)}</b>，占真实资损 ${pc(custAmt, A.real)} —— 买错尺码、改主意、主观不喜欢，不列入跨部门追责。</div>
+          <div class="nt"><b>可干预 = 上面四行之和</b>，与「可干预资损」KPI 一致；其中<b>可追偿 = 供应商 + 物流商</b>。
             <b>为什么只算已交运：</b>发货前取消只退回客户款项，未产生货值与运费损失，属订单流失；
-            已交运后退款，货已在途或已签收，货值与运费无法收回，才是真实资损。
-            <b>为什么区分可干预：</b>客户自身原因（买错尺码、改主意）不可干预，只有供应商、物流商、客服三方的问题可追溯改进。</div>
+            已交运后退款，货已在途或已签收，货值与运费无法收回，才是真实资损。</div>
         </div>
       </div>
 
       ${entity}
 
       <div class="cd"><div class="cd-h"><h3>资损明细 · ${esc(cur)}</h3><span class="u">可核查</span>
-        <span class="r">金额 TOP ${det.length} · 工单号可反查</span></div>
+        <span class="r">${S.ent ? chipFilter(cur === '客服' ? agName(S.ent) : S.ent, 'data-clr') : ''}金额 TOP ${det.length} · 工单号可反查</span></div>
         <div class="cd-b" style="padding-top:12px">
         <div class="tw"><table class="tb"><thead><tr>
           <th>工单号</th><th>退款日期</th><th>${esc(entCol)}</th><th>责任原因</th><th class="num">该单退款</th><th class="num">计入${esc(cur)}</th>
@@ -395,16 +408,26 @@
   function render() {
     const rows = pick();
     const A = calc(rows);
-    $('content').innerHTML = sec1(A) + sec2(A, rows) + sec3(A, rows) +
-      `<div class="nt" style="margin-bottom:28px">POD 口径（已剔除 Lsaas 等非 POD 工单 ${num(META.lsaas_excluded || 0)} 单）｜数据周期 ${S.from} ~ ${S.to}｜
-        金额单位 USD（退款登记表为订单原币，已按币种折算）｜归因覆盖 ${META.coverage}%（${num(META.attributed)} / ${num(META.ticket_total)} 工单）｜生成于 ${META.generated}</div>`;
+    $('content').innerHTML = sec1(A, rows) + sec2(A, rows) + sec3(A, rows) +
+      `<div class="nt" style="margin-bottom:28px">数据周期 ${S.from} ~ ${S.to}｜金额单位 USD（退款登记表为订单原币，已按币种折算）｜
+        归因覆盖 ${META.coverage}%（${num(META.attributed)} / ${num(META.mail_ticket_total)} 工单）｜生成于 ${META.generated}</div>`;
 
     document.querySelectorAll('[data-dom]').forEach(el => el.onclick = () => {
-      S.dom = el.dataset.dom; S.l2 = ''; S.l3 = ''; render();
+      S.dom = el.dataset.dom; S.l2 = ''; S.l3 = ''; S.ent2 = ''; render();
     });
-    document.querySelectorAll('[data-l2]').forEach(el => el.onclick = () => { S.l2 = el.dataset.l2; S.l3 = ''; render(); });
+    document.querySelectorAll('[data-l2]').forEach(el => el.onclick = () => { S.l2 = el.dataset.l2; S.l3 = ''; S.ent2 = ''; render(); });
     document.querySelectorAll('[data-l3]').forEach(el => el.onclick = () => { S.l3 = el.dataset.l3; render(); });
-    document.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { S.tab = el.dataset.tab; render(); });
+    document.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { S.tab = el.dataset.tab; S.ent = ''; render(); });
+    document.querySelectorAll('[data-ent]').forEach(el => el.onclick = () => {
+      const v = el.dataset.ent;
+      S.ent = S.ent === v ? '' : v; render();
+    });
+    document.querySelectorAll('[data-ent2]').forEach(el => el.onclick = () => {
+      const v = el.dataset.ent2;
+      S.ent2 = S.ent2 === v ? '' : v; render();
+    });
+    document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; render(); });
+    document.querySelectorAll('[data-clr2]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent2 = ''; render(); });
     document.querySelectorAll('.trs [data-day], .lk[data-day]').forEach(el => el.onclick = () => {
       const d = el.dataset.day;
       if (S.from === d && S.to === d) { S.from = '2026-11-01'; S.to = '2026-11-30'; }
@@ -450,7 +473,7 @@
 
     $('reset').onclick = () => {
       S.mode = 'month'; S.from = '2026-11-01'; S.to = '2026-11-30';
-      S.shop = 'all'; S.dom = ''; S.l2 = ''; S.l3 = ''; S.tab = 'sup';
+      S.shop = 'all'; S.dom = ''; S.l2 = ''; S.l3 = ''; S.tab = 'sup'; S.ent = ''; S.ent2 = '';
       document.querySelectorAll('.seg [data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === 'month'));
       $('shop').value = 'all'; fill(); render();
     };
