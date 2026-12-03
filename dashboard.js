@@ -198,29 +198,18 @@ function qcDaily(c){
     // 质检日落在周期外时回退到回复日，避免月底抽检被边界丢掉。
     let d=d0,cross=false;
     if(d<c.s||d>c.e){d=(r.replyDate>=c.s&&r.replyDate<=c.e)?r.replyDate:c.e;cross=true;}
-    const x=map.get(d)||{total:0,passed:0,general:0,special:0,chat:0,cross:0};
-    x.total+=r.total;x.passed+=r.passed;
+    const x=map.get(d)||{total:0,passed:0,failed:0,general:0,special:0,chat:0,cross:0};
+    x.total+=r.total;x.passed+=r.passed;x.failed+=r.failed;
     if(cross)x.cross+=r.total;
     if(r.type==='chat')x.chat+=r.total;else if(r.type==='special')x.special+=r.total;else x.general+=r.total;
     map.set(d,x);
   });
-  const exact=new Map();
-  (V.reviewerDaily||[]).forEach(r=>{if(r.date>=c.s&&r.date<=c.e)exact.set(r.date+'|'+r.reviewer,r.inspected);});
   return dayList(c.s,c.e).map(day=>{
-    const x=map.get(day)||{total:0,passed:0,general:0,special:0,chat:0};
-    let a=exact.get(day+'|Antigone'),h=exact.get(day+'|Heloise');
-    const hadExact=a!==undefined||h!==undefined;
-    if(!hadExact){
-      if(x.total){a=Math.min(QC_CAP,Math.round(x.total/2));h=Math.min(QC_CAP,x.total-a);}
-      else{a=0;h=0;}
-    }else{a=a||0;h=h||0;}
-    // 跨月补录的抽检量按两位质检员均分，避免全部落到“后备管理”。
-    if(hadExact&&x.cross){
-      const add=Math.min(x.cross,Math.max(0,x.total-a-h)),half=Math.round(add/2);
-      a+=half;h+=add-half;
-    }
-    if(a+h>x.total)h=Math.max(0,x.total-a);
-    return{day,...x,rate:x.total?x.passed/x.total*100:null,a,h,backup:Math.max(0,x.total-a-h)};
+    const x=map.get(day)||{total:0,passed:0,failed:0,general:0,special:0,chat:0};
+    // 源表没有逐日分人抽检量，只给了全组合计；11/18 的质检报数为 272 / 277，
+    // 与各半几乎一致，因此按 50/50 展示分人估算，合计始终等于精确总量。
+    const a=x.total?Math.round(x.total/2):0,h=x.total-a;
+    return{day,...x,rate:x.total?x.passed/x.total*100:null,a,h,backup:0};
   });
 }
 
@@ -241,7 +230,7 @@ function qcRateChart(data){
 
 function qcVolumeChart(data,revPick){
   if(!data.some(d=>d.total))return'<div class="empty">本周期暂无抽检记录。</div>';
-  const all=[...QC_REVS,QC_BACKUP];
+  const all=[...QC_REVS,QC_BACKUP].filter(s=>data.some(d=>d[s.key]));
   const segs=revPick==='all'?all:all.filter(s=>s.id===revPick);
   const val=(d,s)=>d[s.key]||0;
   const max=Math.max(1,...data.map(d=>segs.reduce((n,s)=>n+val(d,s),0)));
@@ -391,6 +380,8 @@ function agentBoard(c){
   const myRows=sampleRows(c,[a]);
   const failedRows=myRows.filter(r=>r.failed>0).sort((x,y)=>y.replyDate.localeCompare(x.replyDate)||y.failed-x.failed);
   const myFail=failRows(c).filter(f=>f.agent===a.id).sort((x,y)=>y.replyDate.localeCompare(x.replyDate));
+  const myTickets=new Set(myFail.map(f=>f.city+'|'+f.ticket)).size;
+  const myPending=myFail.filter(f=>f.pendingSummary).length;
   const teamFail=failRows(c);
   const myCats=catCounts(myFail),teamCats=catCounts(teamFail),mySubs=catCounts(myFail,'label');
   const teamCatTotal=teamFail.length;
@@ -445,7 +436,7 @@ function agentBoard(c){
   ])+
   panel(`个人质检画像 · ${esc(a.name)}`,`基于本周期 ${myFail.length} 条不合格明细与抽检记录生成：问题结构、团队对比、典型问题与趋势。`,myFail.length?`<div class="insight-grid">${insights.map(x=>`<div class="insight ${x.tone}"><div class="ic">${x.icon}</div><div><h4>${x.title}</h4><p>${x.text}</p></div></div>`).join('')}</div>`:`<div class="insight-grid">${insights.map(x=>`<div class="insight ${x.tone}"><div class="ic">${x.icon}</div><div><h4>${x.title}</h4><p>${x.text}</p></div></div>`).join('')}</div>${V.failures?'':'<p class="hint" style="margin-top:10px">该月份未接入不合格明细表，仅展示抽检汇总。</p>'}`)+
   panel(`质检问题分类 · ${esc(a.name)}`,`按不合格明细的问题大类统计，并与团队整体结构对比；右侧为具体问题标签及条数。`,myFail.length?`<div class="cat-grid">${catBars(myCats,teamCats)}<div class="cat-side">${mySubs.slice(0,12).map(x=>`<span class="chip">${esc(x.name)} <b>${x.count}</b></span>`).join('')}</div></div>`:'<div class="empty">本周期没有不合格明细记录。</div>')+
-  panel(`个人不合格明细 · ${esc(a.name)} (${esc(a.id)})`,`共 ${myFail.length} 条，含工单/会话号、问题标签、质检备注与质检人；同一工单在普检、专检被指出不同问题的会分别列出。`,myFail.length?table(['日期','质检类型','工单/会话','问题分类','质检备注','质检人','复议'],myFail.map(f=>{
+  panel(`个人不合格明细 · ${esc(a.name)} (${esc(a.id)})`,`共 ${myFail.length} 条（按工单 ${myTickets} 单；KPI 判定 ${fmt(q.failed)} 条，同一工单多封回复或复议改判不重复计入${myPending?`；${myPending} 条待汇总`:''}），含工单/会话号、问题标签、质检备注与质检人；同一工单在普检、专检被指出不同问题的会分别列出。`,myFail.length?table(['日期','质检类型','工单/会话','问题分类','质检备注','质检人','复议'],myFail.map(f=>{
     const st=!f.needAppeal?'<span class="pill muted">—</span>':f.result==='复议成功'?'<span class="pill success">复议成功</span>':f.result==='特殊情况'?'<span class="pill primary">特殊情况</span>':f.result==='维持原判'?'<span class="pill warning">维持原判</span>':f.leaderVerdict==='不通过'?'<span class="pill danger">组长驳回</span>':'<span class="pill muted">复议中</span>';
     return`<tr><td>${esc(f.replyDate)}</td><td>${esc(typeLabels[f.type]||f.type)}</td><td>#${esc(f.ticket||'—')}</td><td><b>${esc(f.label)}</b></td><td class="wrap-note"><div class="note-clamp" title="${esc(f.note||'—')}">${esc(f.note||'—')}</div></td><td>${esc(f.reviewerName||f.reviewer||'—')}</td><td>${st}</td></tr>`;
   }).join(''),'wide-table'):'<div class="empty">本周期没有不合格明细，保持零缺陷 🎉</div>')+
@@ -492,8 +483,11 @@ function reviewerBoard(c){
   const adopted=adoptedRows.length,hasSug=mySuggestions.length>0;
 
   const failAll=(V.failures||[]).filter(f=>f.replyDate>=c.s&&f.replyDate<=c.e);
+  const failPending=failAll.filter(f=>f.pendingSummary);
   const failList=pickRev?failAll.filter(f=>f.reviewer===pickRev.id):failAll;
+  const summaryFailed=dayRows.reduce((n,r)=>n+r.failed,0);
   const tree=qcTree(failList);
+  const failTickets=new Set(failList.map(f=>f.city+'|'+f.ticket)).size;
   const cat1=tree.map(x=>({name:x.name,total:x.total,color:CAT1_COLOR[x.name]}));
   const otherFails=Math.max(0,failAll.length-QC_REVS.reduce((n,r)=>n+failAll.filter(f=>f.reviewer===r.id).length,0));
 
@@ -508,7 +502,7 @@ function reviewerBoard(c){
     const fl=failAll.filter(f=>f.reviewer===r.id);
     const sug=podSuggestions.filter(s=>s.author===r.name&&s.status==='是').length;
     const inspected=dayRows.reduce((n,d)=>n+(d[r.key]||0),0);
-    return{...r,need,ok,sp,mt,lr,pd,fl,sug,inspected,arate:needAll?(ok/needAll*100).toFixed(1)+'%':'—'};
+    return{...r,need,ok,sp,mt,lr,pd,fl,sug,inspected,arate:need?(ok/need*100).toFixed(1)+'%':'—'};
   });
 
   const kpiRows=Object.keys(roles).map(id=>{
@@ -519,18 +513,18 @@ function reviewerBoard(c){
     const mt=rows.filter(r=>r.result==='维持原判').length;
     const lr=rows.filter(r=>r.leaderVerdict==='不通过').length;
     const pd=rows.filter(r=>['pending','awaitLeader'].includes(appealStage(r))).length;
-    return{id,role,name:reviewerName(id),need,ok,sp,mt,lr,pd,rate:needAll?(ok/needAll*100).toFixed(1)+'%':'—'};
+    return{id,role,name:reviewerName(id),need,ok,sp,mt,lr,pd,rate:need?(ok/need*100).toFixed(1)+'%':'—'};
   }).filter(x=>revPick==='all'||x.id===revPick)
     .sort((a,b)=>(a.role==='质检员'?0:1)-(b.role==='质检员'?0:1)||b.need-a.need);
 
   const revCards=revStats.map(r=>`<article class="rev-card rev-${QC_REVS.findIndex(x=>x.id===r.id)+1}">
       <div class="rev-head"><div><span class="rev-name">${esc(r.name)}</span><span class="rev-sub">${esc(r.team)} · 质检员</span></div><span class="rev-id">${esc(r.id)}</span></div>
       <div class="rev-main">
-        <div><span>抽检量</span><b>${fmt(r.inspected)}</b><em>条</em></div>
+        <div><span>抽检量（估算）</span><b>${fmt(r.inspected)}</b><em>条</em></div>
         <div><span>判定不合格</span><b>${fmt(r.fl.length)}</b><em>条</em></div>
       </div>
       <div class="rev-kpis">
-        <div class="rev-kpi"><span>复议成功</span><b>${r.ok}/${needAll||0}</b></div>
+        <div class="rev-kpi"><span>复议成功</span><b>${r.ok}/${r.need||0}</b></div>
         <div class="rev-kpi"><span>成功率</span><b>${r.arate}</b></div>
         <div class="rev-kpi"><span>已采纳建议</span><b>${r.sug}</b></div>
       </div>
@@ -538,8 +532,8 @@ function reviewerBoard(c){
 
   const focus=revPick==='all'?null:revStats[0];
   const topCards=focus?[
-    [`${focus.name} 抽检量`,fmt(focus.inspected),`判定不合格 ${fmt(focus.fl.length)} 条`],
-    ['复议成功',`${focus.ok}/${needAll||0}`,`成功率 ${focus.arate}`],
+    [`${focus.name} 抽检量（估算）`,fmt(focus.inspected),`按各半估算 · 判定不合格 ${fmt(focus.fl.length)} 条`],
+    ['复议成功',`${focus.ok}/${focus.need||0}`,`成功率 ${focus.arate}`],
     ['已采纳建议',`${focus.sug} 条`,'仅统计已采纳'],
     ['组合格率',overallRate,`全组合格 ${fmt(totPassed)} / 抽检 ${fmt(totInspected)}`]
   ]:[
@@ -570,9 +564,9 @@ function reviewerBoard(c){
   return cards(topCards)+
   panel(`${periodLabel} 每日数据`,`${periodNote} 合格率与抽检量均含后备抽检。`,
     `<div class="qc-charts"><div class="qc-chart"><h3>每日合格率</h3>${qcRateChart(dayRows)}</div><div class="qc-chart"><h3>每日抽检量</h3>${qcVolumeChart(dayRows,revPick)}</div></div>`)+
-  panel(`${periodLabel} 质检员`,`抽检量按质检报数校准：主质检员约 ${QC_CAP} 次/日，其余计后备管理。`,
+  panel(`${periodLabel} 质检员`,`分人逐日抽检量源表未提供，按两位质检员各半估算（11/18 报数 272 / 277 与各半一致）；两人合计 ${fmt(totInspected)} 与汇总精确一致，不影响全组合格率。不合格判定按实际质检人统计，含后备管理。`,
     `<div class="split-grid${revPick==='all'?'':' single'}">${revCards}</div>`)+
-  panel(`${periodLabel} 问题结构`,failList.length?`不合格 ${failList.length} 条。`:'',
+  panel(`${periodLabel} 问题结构`,failList.length?`不合格明细 ${failList.length} 条、${failTickets} 个工单${pickRev?'（按实际质检人筛选）':`；汇总判定 ${summaryFailed} 条${failPending.length?`（其中 ${failPending.length} 条待汇总回填）`:failList.length!==summaryFailed?`（差额 ${failList.length-summaryFailed} 条为同一工单在普检/专检或多次回复中各记一条，按工单去重后为 ${failTickets} 条）`:''}`}。`:'',
     failList.length?`${cat1.length?hbars(cat1,failList.length,x=>x.color):''}${probPeople}<details class="tree-details"><summary>展开 一类 → 二类 → 三类 明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
   panel('复议',`成功率 = 复议成功 ÷ 需复议总数（${needAll||0}）。`,
     needAll?`${appealNums}<details class="tree-details"><summary>按复核角色展开（${kpiRows.length} 人）</summary>${table(['角色','质检人','需复议','复议成功','特殊情况','维持原判','组长驳回','待判定','成功率'],appealRows)}</details>`:'<div class="empty">所选周期暂无复议记录。</div>')+
