@@ -827,12 +827,22 @@
       ['W3', '11-15', '2026-11-15', '2026-11-21'], ['W4', '11-22', '2026-11-22', '2026-11-30']];
     const wk = W.map(([nm, lab, a, b]) => {
       const inW = rows.filter(r => r[1] >= a && r[1] <= b);
-      return [nm, lab,
-        inW.filter(r => dec('type', r[4]) === 'complaint').length,
-        inW.reduce((s, r) => s + (r[2] || 0), 0)];
+      const comp = inW.filter(r => dec('type', r[4]) === 'complaint');
+      const amt = inW.reduce((s, r) => s + (r[2] || 0), 0);
+      return [nm, lab, comp.length, amt];
     });
     const maxN = Math.max(...wk.map(w => w[2])) || 1;
-    const maxA = Math.max(...wk.map(w => w[3])) || 1;
+    // 环比 + 一句话结论
+    const wow = (cur, prev) => (prev > 0 ? (cur - prev) / prev * 100 : null);
+    const arrow = v => v == null ? '<span class="dim">—</span>'
+      : v > 0 ? `<b style="color:#c0392b">▲ ${v.toFixed(0)}%</b>`
+      : v < 0 ? `<b style="color:#0f766e">▼ ${Math.abs(v).toFixed(0)}%</b>`
+      : '<span class="dim">持平</span>';
+    const w1 = wk[0], wL = wk[wk.length - 1];
+    const nDrop = wow(wL[2], w1[2]), aDrop = wow(wL[3], w1[3]);
+    const avg1 = w1[2] ? w1[3] / w1[2] : 0, avgL = wL[2] ? wL[3] / wL[2] : 0;
+    const verdict = `客诉单量从 W1 的 ${num(w1[2])} 降到 W4 的 ${num(wL[2])}（${nDrop == null ? '—' : (nDrop > 0 ? '+' : '') + nDrop.toFixed(0) + '%'}），`
+      + `但单均退款从 ${usd2(avg1)} 升到 ${usd2(avgL)} —— ${(nDrop < 0 && avgL > avg1) ? '<b>问题在变少，但每单赔得更多</b>' : '量与金额同步变化'}。`;
 
     const country = {};
     for (const r of rows) {
@@ -906,17 +916,26 @@
       </div>
 
       <div class="g2" style="margin-bottom:14px">
-        <div class="cd"><div class="cd-h"><h3>周趋势 · 客诉量与退款额</h3><span class="u">11 月</span></div>
+        <div class="cd"><div class="cd-h"><h3>周趋势 · 量在降还是金额在降</h3><span class="u">11 月每周</span></div>
           <div class="cd-b" style="padding-top:8px"><table class="tb"><thead><tr>
-            <th>周</th><th class="num">客诉单量</th><th style="width:42%">客诉量</th><th class="num">退款额</th><th style="width:30%">退款额</th></tr></thead><tbody>
-            ${wk.map(([nm, lab, n, a]) => `<tr>
-              <td><b>${nm}</b> <span class="dim" style="font-size:11px">${lab}</span></td>
-              <td class="num">${num(n)}</td>
-              <td><div class="tk"><div class="fl" style="width:${Math.max(2, n / maxN * 100)}%;background:#c0392b"></div></div></td>
-              <td class="num">${usd(a)}</td>
-              <td><div class="tk"><div class="fl" style="width:${Math.max(2, a / maxA * 100)}%;background:#b45309"></div></div></td>
-            </tr>`).join('')}</tbody></table>
-            <div class="nt">客诉量与退款额按周对照：看问题是在收敛还是扩大。周度点击筛选在顶部「周度」模式下可用。</div></div></div>
+            <th>周</th><th class="num">客诉单量</th><th class="num">较上周</th><th>量走势</th><th class="num">退款额</th><th class="num">较上周</th><th class="num">单均退款</th></tr></thead><tbody>
+            ${wk.map((w, i) => {
+              const p = wk[i - 1];
+              const dn = p ? wow(w[2], p[2]) : null;
+              const da = p ? wow(w[3], p[3]) : null;
+              return `<tr>
+              <td><b>${w[0]}</b> <span class="dim" style="font-size:11px">${w[1]}</span></td>
+              <td class="num"><b>${num(w[2])}</b></td>
+              <td class="num">${arrow(dn)}</td>
+              <td><div class="tk"><div class="fl" style="width:${Math.max(2, w[2] / maxN * 100)}%;background:#c0392b"></div></div></td>
+              <td class="num amt loss">${usd2(w[3])}</td>
+              <td class="num">${arrow(da)}</td>
+              <td class="num dim">${usd2(w[2] ? w[3] / w[2] : 0)}</td>
+            </tr>`;
+            }).join('')}</tbody></table>
+            <div class="vc" style="margin-top:12px"><div class="q">${verdict}</div></div>
+            <div class="nt">看两列就够：客诉单量降说明<b>问题在减少</b>，单均退款升说明<b>单件损失在变大</b>。
+              两者同降才是真的好转；一降一升时优先查大额案例（售后争议 / 高客单商品）。</div></div></div>
         <div class="cd"><div class="cd-h"><h3>目的国 · 客诉退款 TOP 10</h3><span class="u">美元</span></div>
           <div class="cd-b">${bars(cos, cosTot, '#0f766e', { money: true, unit: '单' })}
             <div class="nt">哪个国家亏钱最多一目了然——某国集中偏高时，优先查该国线路与尺码习惯（欧美尺码偏差客诉显著更多）。</div></div></div>
