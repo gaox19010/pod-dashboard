@@ -46,7 +46,7 @@
     const o = [];
     for (const r of R) {
       if (r[1]) { if (r[1] < S.from || r[1] > S.to) continue; }
-      else if (S.mode !== 'month' || S.from === S.to) continue;   // 单日下钻时无日期工单不计入
+      else if (!S.showUndated) continue;   // 无日期工单只在全量视图里计入
       if (S.shop !== 'all' && dec('shop', r[11]) !== S.shop) continue;
       o.push(r);
     }
@@ -67,7 +67,7 @@
       if (ty) A.typeN[ty] = (A.typeN[ty] || 0) + 1;
       const dom = dec('dom', r[5]);
 
-      if (ty === 'complaint' && dom && dom !== '噪音') {
+      if (ty === 'complaint' && dom && dom !== '噪音' && A.tree[dom]) {
         // 客服责任只计 POD 在职名单（AGENT_CN 映射内），普货渠道客服不在本看板口径内
         const isPodCs = dom !== '客服' || !!CN[dec('agent', r[12])];
         if (isPodCs) {
@@ -127,6 +127,7 @@
         }
         A.real += v;
         if (ad === '不可归因') continue;
+        if (!A.domReal[ad] && A.domReal[ad] !== 0) { A.domReal[ad] = 0; A.domSub[ad] = {}; A.domReason[ad] = {}; A.domReason3[ad] = {}; }
         A.domReal[ad] = (A.domReal[ad] || 0) + v;
         A.domSub[ad][al2] = (A.domSub[ad][al2] || 0) + v;
         const rz = A.domReason[ad][al2] || (A.domReason[ad][al2] = { usd: 0, n: 0 });
@@ -170,7 +171,7 @@
   function baseDaily() {
     const o = {};
     for (const r of R) {
-      if (!r[1] || r[1] < '2026-11-01' || r[1] > '2026-11-30') continue;
+      if (!r[1] || r[1] < S.from || r[1] > S.to) continue;
       if (S.shop !== 'all' && dec('shop', r[11]) !== S.shop) continue;
       if (dec('type', r[4]) === 'complaint') o[r[1]] = (o[r[1]] || 0) + 1;
     }
@@ -823,8 +824,26 @@
 
   /* ---------- 板块四 · 体验洞察 ---------- */
   function sec4(A, rows) {
-    const W = [['W1', '11-01', '2026-11-01', '2026-11-07'], ['W2', '11-08', '2026-11-08', '2026-11-14'],
-      ['W3', '11-15', '2026-11-15', '2026-11-21'], ['W4', '11-22', '2026-11-22', '2026-11-30']];
+    const fmtD = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const W = (() => {
+      const out = [];
+      let d = new Date(S.from + 'T00:00:00');
+      // 截止到「范围内有数据的最后一天」，不画空周
+      let last = S.to;
+      const ds = rows.map(r => r[1]).filter(Boolean).sort();
+      if (ds.length) last = ds[ds.length - 1] < S.to ? ds[ds.length - 1] : S.to;
+      const end = new Date(last + 'T00:00:00');
+      let i = 1;
+      while (d <= end && i <= 10) {
+        const s = new Date(d);
+        const e = new Date(d); e.setDate(e.getDate() + 6);
+        const ee = e > end ? end : e;
+        out.push(['W' + i, fmtD(s).slice(5) + '–' + fmtD(ee).slice(5), fmtD(s), fmtD(ee)]);
+        d = new Date(ee); d.setDate(d.getDate() + 1);
+        i++;
+      }
+      return out;
+    })();
     const wk = W.map(([nm, lab, a, b]) => {
       const inW = rows.filter(r => r[1] >= a && r[1] <= b);
       const comp = inW.filter(r => dec('type', r[4]) === 'complaint');
@@ -841,8 +860,10 @@
     const w1 = wk[0], wL = wk[wk.length - 1];
     const nDrop = wow(wL[2], w1[2]), aDrop = wow(wL[3], w1[3]);
     const avg1 = w1[2] ? w1[3] / w1[2] : 0, avgL = wL[2] ? wL[3] / wL[2] : 0;
-    const verdict = `客诉单量从 W1 的 ${num(w1[2])} 降到 W4 的 ${num(wL[2])}（${nDrop == null ? '—' : (nDrop > 0 ? '+' : '') + nDrop.toFixed(0) + '%'}），`
-      + `但单均退款从 ${usd2(avg1)} 升到 ${usd2(avgL)} —— ${(nDrop < 0 && avgL > avg1) ? '<b>问题在变少，但每单赔得更多</b>' : '量与金额同步变化'}。`;
+    const verdict = wk.length < 2
+      ? `本区间只有 ${wk.length} 个完整周（${w1[1]}），客诉 ${num(w1[2])} 单、退款 ${usd2(w1[3])}、单均 ${usd2(avg1)}——周数不足，暂不做环比判断。`
+      : `客诉单量从 ${w1[0]} 的 ${num(w1[2])} 变为 ${wL[0]} 的 ${num(wL[2])}（${nDrop == null ? '—' : (nDrop > 0 ? '+' : '') + nDrop.toFixed(0) + '%'}），`
+        + `单均退款从 ${usd2(avg1)} 变为 ${usd2(avgL)} —— ${(nDrop < 0 && avgL > avg1) ? '<b>问题在变少，但每单赔得更多</b>' : (nDrop < 0 && avgL <= avg1) ? '<b>量与单均同步下降，是真的好转</b>' : (nDrop > 0 ? '<b>问题在变多，需要重视</b>' : '<b>量与金额同步变化</b>')}。`;
 
     const country = {};
     for (const r of rows) {
@@ -916,7 +937,7 @@
       </div>
 
       <div class="g2" style="margin-bottom:14px">
-        <div class="cd"><div class="cd-h"><h3>周趋势 · 量在降还是金额在降</h3><span class="u">11 月每周</span></div>
+        <div class="cd"><div class="cd-h"><h3>周趋势 · 量在降还是金额在降</h3><span class="u">${esc(S.from.slice(5))} ~ ${esc(S.to.slice(5))} 每周</span></div>
           <div class="cd-b" style="padding-top:8px"><table class="tb"><thead><tr>
             <th>周</th><th class="num">客诉单量</th><th class="num">较上周</th><th>量走势</th><th class="num">退款额</th><th class="num">较上周</th><th class="num">单均退款</th></tr></thead><tbody>
             ${wk.map((w, i) => {
@@ -1042,13 +1063,13 @@
     });
     document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; S.reason = ''; S.l3r = ''; render(); });
     document.querySelectorAll('[data-clr-day]').forEach(el => el.onclick = e => {
-      e.stopPropagation(); S.from = '2026-11-01'; S.to = '2026-11-30'; render();
+      e.stopPropagation(); S.from = S.baseFrom || S.from; S.to = S.baseTo || S.to; render();
     });
     document.querySelectorAll('[data-clr2]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent2 = ''; render(); });
     document.querySelectorAll('.trs [data-day], .lk[data-day], #s4 tr[data-day]').forEach(el => el.onclick = () => {
       const d = el.dataset.day;
-      if (S.from === d && S.to === d) { S.from = '2026-11-01'; S.to = '2026-11-30'; }
-      else { S.from = d; S.to = d; }
+      if (S.from === d && S.to === d) { S.from = S.baseFrom || S.from; S.to = S.baseTo || S.to; }
+      else { S.baseFrom = S.from; S.baseTo = S.to; S.from = d; S.to = d; }
       render();
     });
     document.querySelectorAll('.filters .seg [data-dom]').forEach(el =>
@@ -1056,11 +1077,34 @@
   }
 
   function init() {
-    const weeks = [['W1', '2026-11-01', '2026-11-07'], ['W2', '2026-11-08', '2026-11-14'],
-      ['W3', '2026-11-15', '2026-11-21'], ['W4', '2026-11-22', '2026-11-30']];
+    // 月份从数据里推，不再写死
+    const MSET = new Set();
+    R.forEach(r => { if (r[1]) MSET.add(r[1].slice(0, 7)); });
+    const MONTHS = [...MSET].sort();
+    const mEnd = m => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ALL_FROM = MONTHS[0] + '-01';
+    const ALL_TO = mEnd(MONTHS[MONTHS.length - 1]);
+    S.from = ALL_FROM; S.to = ALL_TO; S.monthKey = 'all'; S.showUndated = true;
+
+    const weeks = (() => {
+      const out = []; let d = new Date(ALL_FROM + 'T00:00:00'); const end = new Date(ALL_TO + 'T00:00:00');
+      let i = 1;
+      while (d <= end && i <= 20) {
+        const s = new Date(d); const e = new Date(d); e.setDate(e.getDate() + 6);
+        const ee = e > end ? end : e;
+        out.push(['W' + i, ymd(s), ymd(ee)]);
+        d = new Date(ee); d.setDate(d.getDate() + 1); i++;
+      }
+      return out;
+    })();
+
     function fill() {
-      if (S.mode === 'month') $('period').innerHTML = '<option value="m">2026-11 全月</option>';
-      else if (S.mode === 'week') {
+      if (S.mode === 'month') {
+        $('period').innerHTML = `<option value="all">全部（${MONTHS[0]} ~ ${MONTHS[MONTHS.length - 1]}）</option>`
+          + MONTHS.slice().reverse().map(m => `<option value="${m}">${m.replace('-', ' 年 ')} 月</option>`).join('');
+        $('period').value = S.monthKey || 'all';
+      } else if (S.mode === 'week') {
         $('period').innerHTML = weeks.map(w => `<option value="${w[1]}_${w[2]}">${w[0]} ${w[1].slice(5)}–${w[2].slice(5)}</option>`).join('');
         S.from = weeks[0][1]; S.to = weeks[0][2];
       } else $('period').innerHTML = '<option value="c">自定义</option>';
@@ -1070,14 +1114,19 @@
     document.querySelectorAll('.seg [data-mode]').forEach(b => b.onclick = () => {
       document.querySelectorAll('.seg [data-mode]').forEach(x => x.classList.remove('on'));
       b.classList.add('on'); S.mode = b.dataset.mode;
-      if (S.mode === 'month') { S.from = '2026-11-01'; S.to = '2026-11-30'; }
-      else if (S.mode === 'week') { S.from = '2026-11-01'; S.to = '2026-11-07'; }
+      if (S.mode === 'month') { S.from = ALL_FROM; S.to = ALL_TO; S.monthKey = 'all'; S.showUndated = true; }
+      else if (S.mode === 'week') { S.from = weeks[0][1]; S.to = weeks[0][2]; S.showUndated = false; }
       fill(); render();
     });
     $('period').onchange = () => {
       const v = $('period').value;
-      if (S.mode === 'month') { S.from = '2026-11-01'; S.to = '2026-11-30'; }
-      else if (S.mode === 'week') { const p = v.split('_'); S.from = p[0]; S.to = p[1]; }
+      if (S.mode === 'month') {
+        S.monthKey = v;
+        if (v === 'all') { S.from = ALL_FROM; S.to = ALL_TO; S.showUndated = true; }
+        else { S.from = v + '-01'; S.to = mEnd(v); S.showUndated = false; }
+      }
+      else if (S.mode === 'week') { const p = v.split('_'); S.from = p[0]; S.to = p[1]; S.showUndated = false; }
+      $('start').value = S.from; $('end').value = S.to;
       render();
     };
     $('start').onchange = $('end').onchange = () => { S.from = $('start').value; S.to = $('end').value; render(); };
@@ -1089,8 +1138,8 @@
     $('shop').onchange = e => { S.shop = e.target.value; render(); };
 
     $('reset').onclick = () => {
-      S.mode = 'month'; S.from = '2026-11-01'; S.to = '2026-11-30';
-      S.shop = 'all'; S.dom = ''; S.l2 = ''; S.l3 = ''; S.tab = 'sup'; S.ent = ''; S.ent2 = ''; S.reason = '';
+      S.mode = 'month'; S.from = ALL_FROM; S.to = ALL_TO; S.monthKey = 'all'; S.showUndated = true;
+      S.shop = 'all'; S.dom = ''; S.l2 = ''; S.l3 = ''; S.tab = 'sup'; S.ent = ''; S.ent2 = ''; S.reason = ''; S.type = ''; S.l3r = '';
       document.querySelectorAll('.seg [data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === 'month'));
       $('shop').value = 'all'; fill(); render();
     };
