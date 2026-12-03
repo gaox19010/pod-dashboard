@@ -360,7 +360,7 @@
       ['客诉工单', num(comp), `占有效诉求 ${pc(comp, items.reduce((s, x) => s + x[1], 0))} · 语音 / 邮件 / 站信全部归并`, 'acc'],
       ['咨询工单', num(A.typeN['inquiry'] || 0), `服务请求 ${num(A.typeN['request'] || 0)} · 有效诉求合计 ${num(items.reduce((s, x) => s + x[1], 0))} 单`, ''],
       ['客诉占订单比', ordersInRange ? pc(comp, ordersInRange) : '—',
-        ordersInRange ? `本区间订单 ${num(ordersInRange)} · 每百单客诉 ${(comp / ordersInRange * 100).toFixed(1)} 件`
+        ordersInRange ? `本区间订单 ${num(ordersInRange)} · 每百单客诉 ${(comp / ordersInRange * 100).toFixed(1)} 件（工单按来信日、订单按下单日，跨月到货会使月初占比偏高）`
           : '订单数只有月度口径，当前区间不足整月，暂不给占比', ''],
     ];
     const isDay = S.from === S.to;
