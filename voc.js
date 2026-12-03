@@ -331,15 +331,37 @@
     const shops = Object.entries(A.shopN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k.replace(' -pod', ''), v, null, k]);
     const cos = Object.entries(A.countryN).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, v, null, k]);
     const comp = A.typeN['complaint'] || 0;
+    // 本区间来信工单号数（真实口径，不再用全局 meta）
+    const mailN = rows.filter(r => r[25] === 1).length;
+    // 订单数：仅当区间刚好覆盖整月时才有分母
+    const OB = META.orders_by_month || {};
+    const ymdOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const monthsInRange = (() => {
+      const out = [];
+      let d = new Date(S.from + 'T00:00:00');
+      const e = new Date(S.to + 'T00:00:00');
+      while (d <= e) {
+        out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+        d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      }
+      return out;
+    })();
+    const lastDayOf = m => { const [y, mo] = m.split('-').map(Number); return ymdOf(new Date(y, mo, 0)); };
+    const wholeMonths = monthsInRange.length > 0
+      && S.from === monthsInRange[0] + '-01'
+      && S.to === lastDayOf(monthsInRange[monthsInRange.length - 1]);
+    const ordersInRange = wholeMonths ? monthsInRange.reduce((s, m) => s + (OB[m] || 0), 0) : null;
     let det1 = [];
     if (S.type) {
       det1 = rows.filter(r => S.type === 'none' ? !dec('type', r[4]) : dec('type', r[4]) === S.type).slice(0, 80);
     }
     const kp = [
-      ['系统工单总量', num(tot), `客户来信 ${num(META.mail_ticket_total)} 个工单号 · 团队处理量 ${num(META.team_workload)} 人次`, ''],
+      ['系统工单总量', num(tot), `本区间客户来信 ${num(mailN)} 个工单号 · 团队处理量 ${num(META.team_workload)} 人次（全局口径）`, ''],
       ['客诉工单', num(comp), `占有效诉求 ${pc(comp, items.reduce((s, x) => s + x[1], 0))} · 语音 / 邮件 / 站信全部归并`, 'acc'],
-      ['咨询工单', num(A.typeN['inquiry'] || 0), `服务请求 ${num(A.typeN['request'] || 0)} · 合计 ${num(items.reduce((s, x) => s + x[1], 0))} 单`, ''],
-      ['客诉占订单比', pc(comp, META.nov_orders || 0), `11 月订单 ${num(META.nov_orders || 0)} · 每百单客诉 ${(comp / (META.nov_orders || 1) * 100).toFixed(1)} 件`, ''],
+      ['咨询工单', num(A.typeN['inquiry'] || 0), `服务请求 ${num(A.typeN['request'] || 0)} · 有效诉求合计 ${num(items.reduce((s, x) => s + x[1], 0))} 单`, ''],
+      ['客诉占订单比', ordersInRange ? pc(comp, ordersInRange) : '—',
+        ordersInRange ? `本区间订单 ${num(ordersInRange)} · 每百单客诉 ${(comp / ordersInRange * 100).toFixed(1)} 件`
+          : '订单数只有月度口径，当前区间不足整月，暂不给占比', ''],
     ];
     const isDay = S.from === S.to;
     return `<div class="sec" id="s1">
@@ -350,9 +372,9 @@
       <div class="cd" style="margin-bottom:14px">
         <div class="cd-h"><h3>诉求性质构成</h3><span class="u">工单数</span><span class="r">有效诉求合计 ${num(items.reduce((s, x) => s + x[1], 0))} 单</span></div>
         <div class="cd-b">${bars(items, tot, n => TCOL[n] || '#94a3b8', { attr: 'data-type', hl: S.type })}
-          <div class="nt"><b>工单口径对齐：</b>系统工单 ${num(tot)} 个 = 客户来信归并 ${num(META.mail_ticket_total)} 个工单号 + 少量仅退款登记单。
-            团队看板的「回邮工单量 ${num(META.team_workload)}」是按处理人次累计（同一工单多次跟进会重复计），所以比工单数大。
-            另有部分内部记录 / 系统噪音工单，不计入分析口径。<b>点任一行看该类工单明细。</b></div></div>
+          <div class="nt"><b>工单口径对齐：</b>本区间系统工单 ${num(tot)} 个，其中 <b>${num(mailN)}</b> 个有客户来信（其余仅来自退款登记）。
+            团队看板的「回邮工单量 ${num(META.team_workload)} 人次」是按处理人次累计（同一工单多次跟进会重复计），且为<b>全局口径</b>，与本区间工单数不可相减。
+            另有部分内部记录 / 系统噪音工单不计入分析。<b>点任一行看该类工单明细。</b></div></div>
       </div>
 
       ${S.type ? `<div class="cd" style="margin-bottom:14px">
@@ -1143,7 +1165,7 @@
       document.querySelectorAll('.seg [data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === 'month'));
       $('shop').value = 'all'; fill(); render();
     };
-    $('badge').textContent = `${META.period} · 生成 ${META.generated}`;
+    $('badge').textContent = `${S.from} ~ ${S.to} · 生成 ${META.generated}`;
     fill(); render();
   }
 
