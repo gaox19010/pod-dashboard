@@ -46,7 +46,7 @@
     const o = [];
     for (const r of R) {
       if (r[1]) { if (r[1] < S.from || r[1] > S.to) continue; }
-      else if (S.mode !== 'month') continue;
+      else if (S.mode !== 'month' || S.from === S.to) continue;   // 单日下钻时无日期工单不计入
       if (S.shop !== 'all' && dec('shop', r[11]) !== S.shop) continue;
       o.push(r);
     }
@@ -869,6 +869,32 @@
     const compTot = rows.filter(r => dec('type', r[4]) === 'complaint').length;
     const refTot = rows.filter(r => dec('type', r[4]) === 'complaint').reduce((s, r) => s + (r[2] || 0), 0);
 
+    // 按天维度汇总
+    const byDay = {};
+    for (const r of rows) {
+      const d = r[1];
+      if (!d) continue;
+      const o = byDay[d] || (byDay[d] = { n: 0, comp: 0, inq: 0, req: 0, refund: 0, claim: 0, pre: 0 });
+      o.n++;
+      const ty = dec('type', r[4]);
+      if (ty === 'complaint') o.comp++;
+      else if (ty === 'inquiry') o.inq++;
+      else if (ty === 'request') o.req++;
+      for (const a of r[13]) {
+        const st = dec('stage', a[3]), v = a[4], ad = dec('dom', a[0]);
+        o.refund += v;
+        if (st === PRE) o.pre += v;
+        else if (ad === '物流商' || (ad === '供应商' && CLAIM.has(dec('l3', a[2])))) o.claim += v;
+      }
+    }
+    const dayKeys = Object.keys(byDay).sort().reverse();
+    const WD = ['日', '一', '二', '三', '四', '五', '六'];
+    const dSum = { n: 0, comp: 0, inq: 0, req: 0, refund: 0, claim: 0, pre: 0 };
+    dayKeys.forEach(k => {
+      const o = byDay[k];
+      Object.keys(dSum).forEach(f => dSum[f] += o[f] || 0);
+    });
+
     return `<div class="sec" id="s4">
       <div class="sec-h"><span class="n">4</span><h2>体验洞察</h2>
         <span class="sub">从工单与退款中提炼趋势、地域与原声，驱动产品与服务改进</span><span class="tag">口径：混合</span></div>
@@ -906,6 +932,42 @@
             <div class="m">${esc(r[0])} · ${esc(r[1] || '')} · ${dec('l3', r[7]) || '—'} · 退款 ${usd(r[2] || 0)}</div></div>`).join('') || '<div class="empty">无数据</div>'}
             <div class="nt">原话直接从客诉工单里取，按退款额降序。汇报时引用客户自己的话，比百分比更有说服力。</div></div></div>
       </div>
+
+      <div class="cd" style="margin-top:14px"><div class="cd-h"><h3>按天明细</h3><span class="u">全部指标 / 天</span>
+        <span class="r">${S.from === S.to ? chipFilter(S.from, 'data-clr-day') : `${num(dayKeys.length)} 天 · 点任一行筛选该日`}</span></div>
+        <div class="cd-b" style="padding-top:12px"><div class="tw" style="max-height:560px"><table class="tb"><thead><tr>
+          <th>日期</th><th>星期</th><th class="num">工单</th><th class="num">客诉</th><th class="num">客诉占比</th>
+          <th class="num">咨询</th><th class="num">服务请求</th><th class="num">退款额</th><th class="num">可追偿</th><th class="num">发货前取消</th>
+        </tr></thead><tbody>
+          ${dayKeys.map(d => {
+            const o = byDay[d];
+            const wd = WD[new Date(d + 'T00:00:00').getDay()];
+            const on = (S.from === d && S.to === d) ? ' class="on"' : '';
+            return `<tr${on} data-day="${d}" style="cursor:pointer">
+              <td class="mono">${esc(d)}</td><td class="dim">周${wd}</td>
+              <td class="num">${num(o.n)}</td>
+              <td class="num">${num(o.comp)}</td>
+              <td class="num dim">${pc(o.comp, o.n)}</td>
+              <td class="num dim">${num(o.inq)}</td>
+              <td class="num dim">${num(o.req)}</td>
+              <td class="num amt loss">${usd2(o.refund)}</td>
+              <td class="num" style="color:#0f766e;font-weight:600">${usd2(o.claim)}</td>
+              <td class="num dim">${usd2(o.pre)}</td>
+            </tr>`;
+          }).join('')}
+          <tr style="background:#f1f5fb;font-weight:700">
+            <td colspan="2">合计</td>
+            <td class="num">${num(dSum.n)}</td><td class="num">${num(dSum.comp)}</td>
+            <td class="num dim">${pc(dSum.comp, dSum.n)}</td>
+            <td class="num dim">${num(dSum.inq)}</td><td class="num dim">${num(dSum.req)}</td>
+            <td class="num amt loss">${usd2(dSum.refund)}</td>
+            <td class="num" style="color:#0f766e">${usd2(dSum.claim)}</td>
+            <td class="num dim">${usd2(dSum.pre)}</td>
+          </tr>
+        </tbody></table></div>
+        <div class="nt">每天的工单量、客诉量与占比、退款额、可追偿金额、发货前取消金额全部在一张表里。
+          点任一行即按该日筛选全站数据，再点一次取消。
+          本表只含有日期的工单 <b>${num(dSum.n)}</b> 单，另有 <b>${num(rows.length - dSum.n)}</b> 单既无退款日期也无来信日期（未归因），不计入按天口径。</div></div></div>
     </div>`;
   }
 
@@ -960,8 +1022,11 @@
       S.ent2 = S.ent2 === v ? '' : v; render();
     });
     document.querySelectorAll('[data-clr]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent = ''; S.reason = ''; S.l3r = ''; render(); });
+    document.querySelectorAll('[data-clr-day]').forEach(el => el.onclick = e => {
+      e.stopPropagation(); S.from = '2026-11-01'; S.to = '2026-11-30'; render();
+    });
     document.querySelectorAll('[data-clr2]').forEach(el => el.onclick = e => { e.stopPropagation(); S.ent2 = ''; render(); });
-    document.querySelectorAll('.trs [data-day], .lk[data-day]').forEach(el => el.onclick = () => {
+    document.querySelectorAll('.trs [data-day], .lk[data-day], #s4 tr[data-day]').forEach(el => el.onclick = () => {
       const d = el.dataset.day;
       if (S.from === d && S.to === d) { S.from = '2026-11-01'; S.to = '2026-11-30'; }
       else { S.from = d; S.to = d; }
@@ -1014,5 +1079,21 @@
     fill(); render();
   }
 
-  try { init(); } catch (e) { console.error(e); $('content').innerHTML = `<div class="empty">渲染失败：${esc(e.message)}</div>`; }
+  try { init(); } catch (e) {
+    console.error(e);
+    $('content').innerHTML = `<div class="empty">渲染失败：${esc(e.message)}</div>`;
+  }
+
+  // 数据未加载成功（旧缓存 / 网络中断）时给出明确提示，而不是白屏
+  if (!R.length) {
+    $('content').innerHTML = '<div class="empty" style="padding:60px 20px;text-align:center;line-height:2">'
+      + '<b style="font-size:15px;color:#c0392b">数据未加载</b><br>'
+      + '浏览器拿到了旧缓存或网络中断。点下面按钮强制刷新一次即可。<br>'
+      + '<button class="btn-x" style="margin-top:16px;height:34px;font-size:13px" id="_hardfix">强制刷新</button></div>';
+    const hb = $('_hardfix');
+    if (hb) hb.onclick = () => {
+      const u = location.pathname + '?_t=' + Date.now();
+      location.replace(u);
+    };
+  }
 })();
