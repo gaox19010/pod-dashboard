@@ -486,6 +486,7 @@ function reviewerBoard(c){
   const failPending=failAll.filter(f=>f.pendingSummary);
   const failList=pickRev?failAll.filter(f=>f.reviewer===pickRev.id):failAll;
   const summaryFailed=dayRows.reduce((n,r)=>n+r.failed,0);
+  const detailDiff=summaryFailed-failList.length;
   const tree=qcTree(failList);
   const failTickets=new Set(failList.map(f=>f.city+'|'+f.ticket)).size;
   const cat1=tree.map(x=>({name:x.name,total:x.total,color:CAT1_COLOR[x.name]}));
@@ -566,7 +567,7 @@ function reviewerBoard(c){
     `<div class="qc-charts"><div class="qc-chart"><h3>每日合格率</h3>${qcRateChart(dayRows)}</div><div class="qc-chart"><h3>每日抽检量</h3>${qcVolumeChart(dayRows,revPick)}</div></div>`)+
   panel(`${periodLabel} 质检员`,`分人逐日抽检量源表未提供，按两位质检员各半估算（11/18 报数 272 / 277 与各半一致）；两人合计 ${fmt(totInspected)} 与汇总精确一致，不影响全组合格率。不合格判定按实际质检人统计，含后备管理。`,
     `<div class="split-grid${revPick==='all'?'':' single'}">${revCards}</div>`)+
-  panel(`${periodLabel} 问题结构`,failList.length?`不合格明细 ${failList.length} 条、${failTickets} 个工单${pickRev?'（按实际质检人筛选）':`；汇总判定 ${summaryFailed} 条${failPending.length?`（其中 ${failPending.length} 条待汇总回填）`:failList.length!==summaryFailed?`（差额 ${failList.length-summaryFailed} 条为同一工单在普检/专检或多次回复中各记一条，按工单去重后为 ${failTickets} 条）`:''}`}。`:'',
+  panel(`${periodLabel} 问题结构`,failList.length?`不合格明细 ${failList.length} 条、${failTickets} 个工单${pickRev?'（按实际质检人筛选）':`；汇总判定 ${summaryFailed} 条${failPending.length?`（其中 ${failPending.length} 条待汇总回填）`:detailDiff>0?`（明细比汇总少 ${detailDiff} 条，明细表尚未补录，回填后自动并入）`:detailDiff<0?`（明细比汇总多 ${-detailDiff} 条，为同一工单在普检/专检或多次回复中各记一条）`:''}`}。`:'',
     failList.length?`${cat1.length?hbars(cat1,failList.length,x=>x.color):''}${probPeople}<details class="tree-details"><summary>展开 一类 → 二类 → 三类 明细</summary>${table(['一类（问题大类）','二类（具体问题）','三类（普检 / 专检 / 会话）','条数','占比'],treeRows,'tree-table')}</details>`:'<div class="empty">暂无不合格明细数据。</div>')+
   panel('复议',`成功率 = 复议成功 ÷ 需复议总数（${needAll||0}）。`,
     needAll?`${appealNums}<details class="tree-details"><summary>按复核角色展开（${kpiRows.length} 人）</summary>${table(['角色','质检人','需复议','复议成功','特殊情况','维持原判','组长驳回','待判定','成功率'],appealRows)}</details>`:'<div class="empty">所选周期暂无复议记录。</div>')+
