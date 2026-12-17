@@ -638,15 +638,15 @@ function periodOrderTimePanel(data){
 
 function sectionNav(activeSec='all'){
   const items = [
-    {id:'all', label:'全部板块', icon:'📑'},
-    {id:'sec-workload', label:'工作量与团队', icon:'📊'},
-    {id:'sec-qa', label:'质检指标', icon:'🎯'},
-    {id:'sec-daily', label:'每日明细', icon:'📅'},
-    {id:'sec-ticket', label:'工单进线与时效', icon:'⏱️'},
-    {id:'sec-order', label:'订单分布', icon:'📦'},
-    {id:'sec-fulfillment', label:'发货履约与超期', icon:'🚀'}
+    {id:'all', label:'全部板块'},
+    {id:'sec-workload', label:'工作量与团队'},
+    {id:'sec-qa', label:'质检指标'},
+    {id:'sec-daily', label:'每日明细'},
+    {id:'sec-ticket', label:'工单进线与时效'},
+    {id:'sec-order', label:'订单分布'},
+    {id:'sec-fulfillment', label:'发货履约与超期'}
   ];
-  return `<nav class="section-nav" aria-label="板块导航">${items.map(it=>`<button type="button" class="sec-btn ${it.id===activeSec?'active':''}" data-sec="${it.id}"><span>${it.icon}</span> ${it.label}</button>`).join('')}</nav>`;
+  return `<nav class="section-nav" aria-label="板块导航">${items.map(it=>`<button type="button" class="sec-btn ${it.id===activeSec?'active':''}" data-sec="${it.id}">${it.label}</button>`).join('')}</nav>`;
 }
 
 function teamBoard(c){
