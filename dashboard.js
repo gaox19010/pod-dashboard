@@ -516,16 +516,23 @@ function fulfillmentBoard(c){
   let abnormalTable = '<div class="empty">未检测到异常滞发 SKU。</div>';
   if(abnormalList.length > 0){
     const body = abnormalList.slice(0, 25).map((s, i) => {
-      const tagClass = s.category === 'pod' ? 'background:#dbeafe;color:#1e40af;' : 'background:#fef3c7;color:#92400e;';
+      const isPod = (s.category || '').toLowerCase() === 'pod';
+      const catLabel = s.categoryLabel || (isPod ? 'POD' : '百货');
+      const tagClass = isPod ? 'background:#dbeafe;color:#1e40af;' : 'background:#fef3c7;color:#92400e;';
+      const sampleCount = s.orders || s.sample || 0;
+      const benchmark = isPod ? (pod.avgDays || 9.79) : (goods.avgDays || 4.90);
+      const overDaysVal = s.overDays != null ? s.overDays : (s.avgDays != null ? Math.max(0, +(s.avgDays - benchmark).toFixed(1)) : (s.overRatio ? `+${s.overRatio}%` : '—'));
+      const overDisplay = typeof overDaysVal === 'number' ? `+${overDaysVal} 天` : (String(overDaysVal).startsWith('+') ? overDaysVal : `+${overDaysVal}`);
+
       return `<tr>` +
         `<td>${i + 1}</td>` +
         `<td><b>${esc(s.sku)}</b></td>` +
-        `<td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;${tagClass}">${esc(s.categoryLabel)}</span></td>` +
+        `<td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;${tagClass}">${esc(catLabel)}</span></td>` +
         `<td style="max-width:260px;white-space:normal;color:#475569;font-size:12px;">${esc(s.name || '—')}</td>` +
         `<td><b style="color:#ef4444;">${s.avgDays} 天</b></td>` +
         `<td>${s.medianDays} 天</td>` +
-        `<td style="color:#b91c1c;font-weight:600;">+${s.overDays} 天</td>` +
-        `<td><b>${fmt(s.orders)}</b> 单</td>` +
+        `<td style="color:#b91c1c;font-weight:600;">${overDisplay}</td>` +
+        `<td><b>${fmt(sampleCount)}</b> 单</td>` +
       `</tr>`;
     }).join('');
     abnormalTable = table(['#', 'SKU', '品类', '商品名称', '平均发货天数', '发货中位数', '超出大盘基准', '影响发货单量'], body);
