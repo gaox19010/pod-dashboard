@@ -538,9 +538,32 @@ function fulfillmentBoard(c){
     abnormalTable = table(['#', 'SKU', '品类', '商品名称', '平均发货天数', '发货中位数', '超出大盘基准', '影响发货单量'], body);
   }
 
+  // 4. 当前仓库长期积压 / 滞留未发 SKU 预警榜 (原单未发且处于待处理/缺货状态)
+  const backlogList = F.backlogSkus || [];
+  let backlogTable = '<div class="empty">当前暂无长期积压未发的异常 SKU。</div>';
+  if(backlogList.length > 0){
+    const bBody = backlogList.slice(0, 25).map((s, i) => {
+      const isPod = (s.category || '').toLowerCase() === 'pod';
+      const catLabel = s.categoryLabel || (isPod ? 'POD' : '百货');
+      const tagClass = isPod ? 'background:#dbeafe;color:#1e40af;' : 'background:#fef3c7;color:#92400e;';
+      return `<tr>` +
+        `<td>${i + 1}</td>` +
+        `<td><b>${esc(s.sku)}</b></td>` +
+        `<td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;${tagClass}">${esc(catLabel)}</span></td>` +
+        `<td style="max-width:280px;white-space:normal;color:#475569;font-size:12px;">${esc(s.name || '—')}</td>` +
+        `<td><b style="color:#dc2626;font-size:14px;">${fmt(s.unshippedOrders)} 单</b></td>` +
+        `<td><b style="color:#b91c1c;">${s.avgWaitDays} 天</b></td>` +
+        `<td>${s.maxWaitDays} 天</td>` +
+        `<td><span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;background:#fee2e2;color:#991b1b;">待处理/缺货滞留</span></td>` +
+      `</tr>`;
+    }).join('');
+    backlogTable = table(['#', 'SKU', '品类', '商品名称', '积压未发单量', '平均滞留等待天数', '最长滞留天数', '异常处置状态'], bBody);
+  }
+
   return head +
     panel('下单当天维度 · 截止目前实际发货履约占比', '口径：按订单付款日期汇总当天总单量，交叉比对真实出库发货库统计履约完成率；绿色填充高度代表已发货单量。支持每日同步更新。', rateChart, 'fulfillment-rate-panel') +
-    panel('长期未发 / 发货严重超期异常 SKU 警报榜 (Top 25)', '口径：实际出库发货天数超出大盘平均时效 50% 以上（POD基准 9.8天，百货基准 4.9天），且出单样本 ≥ 5 单的重点异常款式。', abnormalTable, 'fulfillment-sku-panel');
+    panel('长期积压未发 / 供应链缺货滞留 SKU 警报榜 (Top 25)', '口径：原单真实未发货且当前仍停留在“待处理 / 待审核 / 配货中”超过 7 天以上的款式，按积压未发单量与滞留天数综合排序，用于驱动供应链补货。', backlogTable, 'fulfillment-backlog-panel') +
+    panel('发货严重超期异常 SKU 历史警报榜 (Top 25)', '口径：已出库订单中实际发货天数超出大盘平均时效 50% 以上（POD基准 9.8天，百货基准 4.9天），且出单样本 ≥ 5 单的重点滞发款式。', abnormalTable, 'fulfillment-sku-panel');
 }
 
 function periodTicketAnalytics(c){
