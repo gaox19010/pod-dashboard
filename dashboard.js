@@ -475,8 +475,8 @@ function fulfillmentBoard(c){
     ['超期异常预警款', `${(F.abnormalSkus || []).length} 款`, '超出大盘平均时效 50% 以上的异常滞发商品']
   ]);
 
-  // 2. 下单当天维度的发货履约进度图表 (匹配当前选中的日期周期，如无则展示近15天)
-  const allRates = F.dailyRates || [];
+  // 2. 下单当天维度的发货履约进度图表 (优先匹配当前选中的日期周期，如无则展示近15天)
+  const allRates = F.dailyRates || F.dailyCohortRates || [];
   let rates = allRates.filter(r => r.day >= c.s && r.day <= c.e);
   if(rates.length === 0) rates = allRates.slice(-15);
 
