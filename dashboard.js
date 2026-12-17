@@ -289,8 +289,8 @@ function cards(items){
   return'<div class="cards">'+items.map(([k,v,n])=>`<div class="card"><div class="label">${k}</div><div class="value">${v}</div>${n?`<p>${n}</p>`:''}</div>`).join('')+'</div>';
 }
 
-function panel(title,note,html){
-  return`<section class="panel"><h2>${title}</h2>${note?`<p class="hint">${note}</p>`:''}${html}</section>`;
+function panel(title,note,html,id=''){
+  return`<section class="panel"${id?` id="${id}"`:''}><h2>${title}</h2>${note?`<p class="hint">${note}</p>`:''}${html}</section>`;
 }
 
 function table(head,rows,cls=''){
@@ -438,7 +438,7 @@ function orderSkuPanel(c){
     panel(`月度 百货 SKU 出单量分布 · ${month}`,`百货订单 ${fmt(data.goods)} 单 / ${fmt(data.goodsItems)} 件；出单量 = 包含该 SKU 的百货订单数，占比以当月百货订单量为分母。`,skuTable(data.topSkuGoods||[],data.goods));
 }
 
-function orderBoard(c){
+function orderBoardOnly(c){
   const rows=orderRows(c),t=orderTotals(rows);
   const month=orderMonth(c);
   const podShare=t.total?(t.pod/t.total*100).toFixed(2):'—';
@@ -452,7 +452,11 @@ function orderBoard(c){
   const note=(ORDERS.meta&&ORDERS.meta.note)||'';
   return head+
     panel('订单情况 · 每日订单量分布（POD / 百货 / 总量）',`口径：${(ORDERS.meta&&ORDERS.meta.source)||'马帮订单导出'}，按${(ORDERS.meta&&ORDERS.meta.dateBasis)||'付款时间'}统计；订单类型按 SKU 前缀判定（POD：BF/PF/YF/CT/CP；百货：CPPD 优先，其余归百货）。${note}`,orderTrend(c))+
-    (month?orderSkuPanel(c):'')+
+    (month?orderSkuPanel(c):'');
+}
+
+function orderBoard(c){
+  return orderBoardOnly(c)+
     (typeof fulfillmentBoard==='function'?fulfillmentBoard(c):'');
 }
 
@@ -485,13 +489,13 @@ function fulfillmentBoard(c){
       const hTotal = (r.total / maxOrders) * 160;
       const hShipped = (r.shipped / maxOrders) * 160;
       const tip = [
-        `下单日期：${r.day}`,
-        `下单总单量：${fmt(r.total)} 单`,
-        `已发货单量：${fmt(r.shipped)} 单`,
-        `整体履约率：${r.rate}%`,
-        `POD 履约率：${r.podShipped}/${r.podTotal} (${r.podRate}%)`,
-        `百货履约率：${r.goodsShipped}/${r.goodsTotal} (${r.goodsRate}%)`
-      ].join('\\n');
+        `📅 下单日期：${r.day}`,
+        `📦 下单总单量：${fmt(r.total)} 单`,
+        `🚀 已发货单量：${fmt(r.shipped)} 单`,
+        `📈 整体履约率：${r.rate}%`,
+        `🎨 POD 履约率：${r.podShipped} / ${r.podTotal} (${r.podRate}%)`,
+        `🛍️ 百货履约率：${r.goodsShipped} / ${r.goodsTotal} (${r.goodsRate}%)`
+      ].join('\n');
       return `<g class="day-bar" tabindex="0" data-tip="${esc(tip)}"><title>${esc(tip)}</title>` +
         `<rect x="${x.toFixed(1)}" y="${(190 - hTotal).toFixed(1)}" width="${w.toFixed(1)}" height="${hTotal.toFixed(1)}" fill="#e2e8f0" rx="1"/>` +
         `<rect x="${x.toFixed(1)}" y="${(190 - hShipped).toFixed(1)}" width="${w.toFixed(1)}" height="${hShipped.toFixed(1)}" fill="#10b981" rx="1"/>` +
@@ -528,8 +532,8 @@ function fulfillmentBoard(c){
   }
 
   return head +
-    panel('下单当天维度 · 截止目前实际发货履约占比', '口径：按订单付款日期汇总当天总单量，交叉比对真实出库发货库统计履约完成率；绿色填充高度代表已发货单量。支持每日同步更新。', rateChart) +
-    panel('长期未发 / 发货严重超期异常 SKU 警报榜 (Top 25)', '口径：实际出库发货天数超出大盘平均时效 50% 以上（POD基准 9.8天，百货基准 4.9天），且出单样本 ≥ 5 单的重点异常款式。', abnormalTable);
+    panel('下单当天维度 · 截止目前实际发货履约占比', '口径：按订单付款日期汇总当天总单量，交叉比对真实出库发货库统计履约完成率；绿色填充高度代表已发货单量。支持每日同步更新。', rateChart, 'fulfillment-rate-panel') +
+    panel('长期未发 / 发货严重超期异常 SKU 警报榜 (Top 25)', '口径：实际出库发货天数超出大盘平均时效 50% 以上（POD基准 9.8天，百货基准 4.9天），且出单样本 ≥ 5 单的重点异常款式。', abnormalTable, 'fulfillment-sku-panel');
 }
 
 function periodTicketAnalytics(c){
@@ -632,6 +636,19 @@ function periodOrderTimePanel(data){
   return summary + table(['订单所属时间段 / 月份','工单数量','占有订单工单比例','占全部工单比例'], rows || '<tr><td colspan="4" class="empty">暂无匹配记录</td></tr>');
 }
 
+function sectionNav(activeSec='all'){
+  const items = [
+    {id:'all', label:'全部板块', icon:'📑'},
+    {id:'sec-workload', label:'工作量与团队', icon:'📊'},
+    {id:'sec-qa', label:'质检指标', icon:'🎯'},
+    {id:'sec-daily', label:'每日明细', icon:'📅'},
+    {id:'sec-ticket', label:'工单进线与时效', icon:'⏱️'},
+    {id:'sec-order', label:'订单分布', icon:'📦'},
+    {id:'sec-fulfillment', label:'发货履约与超期', icon:'🚀'}
+  ];
+  return `<nav class="section-nav" aria-label="板块导航">${items.map(it=>`<button type="button" class="sec-btn ${it.id===activeSec?'active':''}" data-sec="${it.id}"><span>${it.icon}</span> ${it.label}</button>`).join('')}</nav>`;
+}
+
 function teamBoard(c){
   const w=workloadMetrics(c.days,c.list),q=qaMetric(sampleRows(c));
   const teams=[...new Set(c.list.map(a=>a.team))];
@@ -640,34 +657,54 @@ function teamBoard(c){
   const partialDays=c.days.map(d=>iso(d.date)).filter(d=>dayMetrics(d,c.list).missing.length).sort();
   const partialTip=partialDays.length?`${partialDays.length} 天存在渠道缺数，显示待回填；总量与人均待三渠道齐全后计算。`:'';
   const taPeriod = periodTicketAnalytics(c);
-  return cards([
-    ['POD总工作量',fmt(w.total),`三渠道齐全 ${w.completeDays}/${c.days.length} 天`],
-    ['回邮工单量',fmt(w.mail),'按实际角色名累计处理量'],
-    ['人均工作量',metricCell(w.avg),'三渠道齐全日总量 ÷ 同期排班在岗人天'],
-    ['质检合格率',q.rate,`合格 ${fmt(q.passed)} / 抽检 ${fmt(q.total)}`]
-  ])+
-  panel('团队总数据 · 每日工作量与多渠道趋势','展示每日总工作量及回邮、新系统 (Salesmartly)、争议 (PayPal) 三渠道堆叠分布；悬停查看数据，点击柱体下钻个人明细。',trend(c.days,c.list))+
-  panel('分团队数据',teamNote,table(['团队','回邮','PayPal','Salesmartly','总工作量','在岗人天','人均工作量','抽检量','质检合格率','操作'],teams.map(t=>{
-    const aa=c.list.filter(a=>a.team===t),ww=workloadMetrics(c.days,aa),qq=qaMetric(sampleRows(c,aa));
-    return`<tr data-team="${esc(t)}"><td><b>${esc(t)}</b></td><td>${fmt(ww.mail)}</td><td>${fmt(ww.paypal)}</td><td>${fmt(ww.sales)}</td><td><b>${fmt(ww.total)}</b></td><td>${ww.personDays}</td><td>${metricCell(ww.avg)}</td><td>${fmt(qq.total)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td><td><span class="pill primary">查看客服 →</span></td></tr>`;
-  }).join('')))+
-  panel('质检分类指标 · 邮件与会话','按原表质检日期核算，出数截至北京时间T−2；12月起无专项。',table(['质检类型','抽检数量','合格数量','不合格数量','质检合格率'],[
-    ['general','邮件普检'],['special','邮件专检'],['chat','会话普检（CHM通道1/通道2）']
-  ].filter(([type])=>type!=='special'||hasSpecial(c)).map(([type,name])=>{
-    const qq=qaMetric(sampleRows(c).filter(r=>r.type===type));
-    return`<tr><td><b>${name}</b></td><td>${fmt(qq.total)}</td><td>${fmt(qq.passed)}</td><td>${fmt(qq.failed)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td></tr>`;
-  }).join('')))+
-  panel('每日业务明细表',`人均工作量 = 当日总量 ÷ 排班在岗人数（神）；休、假不计入。点击任意日期可下钻工单来信时段与订单时效分布。${partialTip}`,table(['日期','回邮','PayPal','Salesmartly','总工作量','在岗人数','人均工作量','抽检量','质检合格率'],c.days.map(d=>{
-    const day=iso(d.date),ww=dayMetrics(day,c.list),qq=qaMetric(sampleRows({...c,s:day,e:day})),partial=ww.missing.length>0;
-    if(qcCutoff&&day>qcCutoff){qq.total='待出数';qq.rate='待出数';}
-    const partialLabel=ww.missing.includes('mail')?'回邮待回填':'渠道待回填';
-    return`<tr data-day="${day}"><td>${day}${partial?` <span class="pill warning">${partialLabel}</span>`:''}</td><td>${ww.missing.includes('mail')?'待回填':fmt(ww.mail)}</td><td>${ww.missing.includes('paypal')?'待回填':fmt(ww.paypal)}</td><td>${ww.missing.includes('sales')?'待回填':fmt(ww.sales)}</td><td><b>${ww.total!==null?fmt(ww.total):'—'}</b></td><td>${ww.staff}</td><td>${metricCell(ww.avg)}</td><td>${qq.total==='待出数'?'待出数':fmt(qq.total)}</td><td>${qq.rate==='无'?'无':`<span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span>`}</td></tr>`;
-  }).join('')))+
-  panel(`工单进线与订单时效分析 · ${c.s} 至 ${c.e}（${taPeriod.dayCount} 天累计）`,'基于所选周期内全部工单建单时间与订单号匹配聚合：24小时累计进线走势及订单时间跨度分布。',
-    `<div style="margin-bottom:16px;">${periodHourLineChart(taPeriod.hours, taPeriod.total, taPeriod.dayCount)}</div>`+
-    periodOrderTimePanel(taPeriod)
-  )+
-  orderBoard(c);
+
+  const curSec = window._activeSection || 'all';
+
+  const secWorkload =
+    cards([
+      ['POD总工作量',fmt(w.total),`三渠道齐全 ${w.completeDays}/${c.days.length} 天`],
+      ['回邮工单量',fmt(w.mail),'按实际角色名累计处理量'],
+      ['人均工作量',metricCell(w.avg),'三渠道齐全日总量 ÷ 同期排班在岗人天'],
+      ['质检合格率',q.rate,`合格 ${fmt(q.passed)} / 抽检 ${fmt(q.total)}`]
+    ])+
+    panel('团队总数据 · 每日工作量与多渠道趋势','展示每日总工作量及回邮、新系统 (Salesmartly)、争议 (PayPal) 三渠道堆叠分布；悬停查看数据，点击柱体下钻个人明细。',trend(c.days,c.list))+
+    panel('分团队数据',teamNote,table(['团队','回邮','PayPal','Salesmartly','总工作量','在岗人天','人均工作量','抽检量','质检合格率','操作'],teams.map(t=>{
+      const aa=c.list.filter(a=>a.team===t),ww=workloadMetrics(c.days,aa),qq=qaMetric(sampleRows(c,aa));
+      return`<tr data-team="${esc(t)}"><td><b>${esc(t)}</b></td><td>${fmt(ww.mail)}</td><td>${fmt(ww.paypal)}</td><td>${fmt(ww.sales)}</td><td><b>${fmt(ww.total)}</b></td><td>${ww.personDays}</td><td>${metricCell(ww.avg)}</td><td>${fmt(qq.total)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td><td><span class="pill primary">查看客服 →</span></td></tr>`;
+    }).join('')));
+
+  const secQa =
+    panel('质检分类指标 · 邮件与会话','按原表质检日期核算，出数截至北京时间T−2；12月起无专项。',table(['质检类型','抽检数量','合格数量','不合格数量','质检合格率'],[
+      ['general','邮件普检'],['special','邮件专检'],['chat','会话普检（CHM通道1/通道2）']
+    ].filter(([type])=>type!=='special'||hasSpecial(c)).map(([type,name])=>{
+      const qq=qaMetric(sampleRows(c).filter(r=>r.type===type));
+      return`<tr><td><b>${name}</b></td><td>${fmt(qq.total)}</td><td>${fmt(qq.passed)}</td><td>${fmt(qq.failed)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td></tr>`;
+    }).join('')));
+
+  const secDaily =
+    panel('每日业务明细表',`人均工作量 = 当日总量 ÷ 排班在岗人数（神）；休、假不计入。点击任意日期可下钻工单来信时段与订单时效分布。${partialTip}`,table(['日期','回邮','PayPal','Salesmartly','总工作量','在岗人数','人均工作量','抽检量','质检合格率'],c.days.map(d=>{
+      const day=iso(d.date),ww=dayMetrics(day,c.list),qq=qaMetric(sampleRows({...c,s:day,e:day})),partial=ww.missing.length>0;
+      if(qcCutoff&&day>qcCutoff){qq.total='待出数';qq.rate='待出数';}
+      const partialLabel=ww.missing.includes('mail')?'回邮待回填':'渠道待回填';
+      return`<tr data-day="${day}"><td>${day}${partial?` <span class="pill warning">${partialLabel}</span>`:''}</td><td>${ww.missing.includes('mail')?'待回填':fmt(ww.mail)}</td><td>${ww.missing.includes('paypal')?'待回填':fmt(ww.paypal)}</td><td>${ww.missing.includes('sales')?'待回填':fmt(ww.sales)}</td><td><b>${ww.total!==null?fmt(ww.total):'—'}</b></td><td>${ww.staff}</td><td>${metricCell(ww.avg)}</td><td>${qq.total==='待出数'?'待出数':fmt(qq.total)}</td><td>${qq.rate==='无'?'无':`<span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span>`}</td></tr>`;
+    }).join('')));
+
+  const secTicket =
+    panel(`工单进线与订单时效分析 · ${c.s} 至 ${c.e}（${taPeriod.dayCount} 天累计）`,'基于所选周期内全部工单建单时间与订单号匹配聚合：24小时累计进线走势及订单时间跨度分布。',
+      `<div style="margin-bottom:16px;">${periodHourLineChart(taPeriod.hours, taPeriod.total, taPeriod.dayCount)}</div>`+
+      periodOrderTimePanel(taPeriod)
+    );
+
+  const secOrder = orderBoardOnly(c);
+  const secFulfillment = typeof fulfillmentBoard==='function'?fulfillmentBoard(c):'';
+
+  return sectionNav(curSec) +
+    `<div class="sec-container" data-section="sec-workload" ${curSec!=='all'&&curSec!=='sec-workload'?'hidden':''}>${secWorkload}</div>` +
+    `<div class="sec-container" data-section="sec-qa" ${curSec!=='all'&&curSec!=='sec-qa'?'hidden':''}>${secQa}</div>` +
+    `<div class="sec-container" data-section="sec-daily" ${curSec!=='all'&&curSec!=='sec-daily'?'hidden':''}>${secDaily}</div>` +
+    `<div class="sec-container" data-section="sec-ticket" ${curSec!=='all'&&curSec!=='sec-ticket'?'hidden':''}>${secTicket}</div>` +
+    `<div class="sec-container" data-section="sec-order" ${curSec!=='all'&&curSec!=='sec-order'?'hidden':''}>${secOrder}</div>` +
+    `<div class="sec-container" data-section="sec-fulfillment" ${curSec!=='all'&&curSec!=='sec-fulfillment'?'hidden':''}>${secFulfillment}</div>`;
 }
 
 function agentBoard(c){
@@ -1010,6 +1047,20 @@ if($('reset')) $('reset').onclick=()=>{
 };
 
 if($('content')) $('content').onclick=e=>{
+  const secBtn=e.target.closest('.sec-btn');
+  if(secBtn){
+    const targetSec = secBtn.dataset.sec;
+    window._activeSection = targetSec;
+    document.querySelectorAll('.sec-btn').forEach(b => b.classList.toggle('active', b.dataset.sec === targetSec));
+    document.querySelectorAll('.sec-container').forEach(c => {
+      if(targetSec === 'all'){
+        c.hidden = false;
+      } else {
+        c.hidden = (c.dataset.section !== targetSec);
+      }
+    });
+    return;
+  }
   const a=e.target.closest('[data-agent]'),t=e.target.closest('[data-team]');
   if(a){
     tab='agent';
@@ -1024,6 +1075,30 @@ if($('content')) $('content').onclick=e=>{
 
 if($('close')) $('close').onclick=()=>$('detail')?.close();
 
+function renderTooltipContent(rawText){
+  if(!rawText) return '';
+  const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+  if(!lines.length) return '';
+  
+  let html = '<div class="tip-card">';
+  lines.forEach((line, idx) => {
+    if(idx === 0 && (line.includes('日期') || line.includes('202') || line.includes('月') || line.includes('时') || !line.includes('：'))){
+      html += `<div class="tip-title">${esc(line)}</div>`;
+    } else if(line.startsWith('💡') || line.startsWith('📌')){
+      html += `<div class="tip-foot">${esc(line)}</div>`;
+    } else if(line.includes('：')){
+      const parts = line.split('：');
+      const label = parts[0];
+      const val = parts.slice(1).join('：');
+      html += `<div class="tip-row"><span class="tip-lbl">${esc(label)}</span><span class="tip-val">${esc(val)}</span></div>`;
+    } else {
+      html += `<div class="tip-row"><span class="tip-val">${esc(line)}</span></div>`;
+    }
+  });
+  html += '</div>';
+  return html;
+}
+
 document.addEventListener('pointerover',e=>{
   const el=e.target.closest('.day-bar,.qa-bar,.qc-bar');
   if(!el)return;
@@ -1031,7 +1106,7 @@ document.addEventListener('pointerover',e=>{
   const tip=box?.querySelector('.chart-tooltip');
   if(tip&&el.dataset.tip){
     tip.hidden=false;
-    tip.textContent=el.dataset.tip;
+    tip.innerHTML=renderTooltipContent(el.dataset.tip);
   }
 });
 
