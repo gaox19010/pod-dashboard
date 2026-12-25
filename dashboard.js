@@ -14,7 +14,18 @@ const titles={
 };
 
 function weekRanges(){
-  if($('weekRule').value==='original')return D.meta?.weeks||{};
+  if($('weekRule').value==='original'){
+    const out={...(D.meta?.weeks||{})},entries=Object.entries(out),last=iso(daily.at(-1)?.date);
+    if(!entries.length||!last)return out;
+    const end=entries.map(([,r])=>iso(r[1])).sort().at(-1),next=new Date(end+'T12:00:00Z');
+    let n=Math.max(0,...entries.map(([key])=>Number(key.replace(/^W/,''))||0));
+    next.setUTCDate(next.getUTCDate()+1);
+    while(next.toISOString().slice(0,10)<=last){
+      const start=next.toISOString().slice(0,10),finish=new Date(next);finish.setUTCDate(finish.getUTCDate()+6);
+      out['W'+(++n)]=[start,finish.toISOString().slice(0,10)];next.setUTCDate(next.getUTCDate()+7);
+    }
+    return out;
+  }
   const dates=daily.map(d=>iso(d.date)).filter(Boolean).sort(),out={};
   if(!dates.length)return out;
   let x=new Date(dates[0]+'T12:00:00Z');
@@ -289,8 +300,8 @@ function cards(items){
   return'<div class="cards">'+items.map(([k,v,n])=>`<div class="card"><div class="label">${k}</div><div class="value">${v}</div>${n?`<p>${n}</p>`:''}</div>`).join('')+'</div>';
 }
 
-function panel(title,note,html){
-  return`<section class="panel"><h2>${title}</h2>${note?`<p class="hint">${note}</p>`:''}${html}</section>`;
+function panel(title,note,html,id=''){
+  return`<section class="panel"${id?` id="${id}"`:''}><h2>${title}</h2>${note?`<p class="hint">${note}</p>`:''}${html}</section>`;
 }
 
 function table(head,rows,cls=''){
@@ -426,6 +437,55 @@ function orderTrend(c){
   return`<div class="legend"><span><i style="background:${ORDER_COLORS.pod}"></i>POD 订单</span><span><i style="background:${ORDER_COLORS.goods}"></i>百货订单</span><span>堆叠高度 = 当日总订单量；悬停查看 POD／百货拆分</span></div><svg class="trend" viewBox="0 0 900 240" role="img" aria-label="每日订单量分布">${gridLines(max)}${bars}</svg><div class="chart-tooltip" hidden></div>`;
 }
 
+function orderBasketPanel(c){
+  const month=orderMonth(c),data=month?(ORDERS.months||{})[month]:null;
+  if(!data||!data.basketDistribution)return'';
+  const dist=data.basketDistribution;
+  const tot=dist.total||{}, pod=dist.pod||{}, goods=dist.goods||{};
+  const totalOrders=data.total||1, podOrders=data.pod||1, goodsOrders=data.goods||1;
+
+  const rows=[1,2,3,4,5];
+  const tableRows=rows.map(k=>{
+    const tCnt=tot[k]||0, pCnt=pod[k]||0, gCnt=goods[k]||0;
+    return `<tr>
+      <td><b>单笔购买 ${k} 件</b></td>
+      <td><b>${fmt(tCnt)} 单</b> <span style="color:#64748b;font-size:12px">(${(tCnt/totalOrders*100).toFixed(1)}%)</span></td>
+      <td>${fmt(pCnt)} 单 <span style="color:#64748b;font-size:12px">(${(pCnt/podOrders*100).toFixed(1)}%)</span></td>
+      <td>${fmt(gCnt)} 单 <span style="color:#64748b;font-size:12px">(${(gCnt/goodsOrders*100).toFixed(1)}%)</span></td>
+      <td style="color:#475569">${k===1?'基础单件购买':k===2?'主销连带组合（情侣款/两色/套组）':k===3?'家庭配搭/多件促销满减':k===4?'高连带组合/百货拼单':'批量囤货/多件满折'}</td>
+    </tr>`;
+  });
+
+  // 6件及以上
+  const t6=Object.entries(tot).filter(([k])=>parseInt(k)>=6).reduce((a,b)=>a+b[1],0);
+  const p6=Object.entries(pod).filter(([k])=>parseInt(k)>=6).reduce((a,b)=>a+b[1],0);
+  const g6=Object.entries(goods).filter(([k])=>parseInt(k)>=6).reduce((a,b)=>a+b[1],0);
+  tableRows.push(`<tr>
+    <td><b>单笔购买 ≥ 6 件</b></td>
+    <td><b>${fmt(t6)} 单</b> <span style="color:#64748b;font-size:12px">(${(t6/totalOrders*100).toFixed(1)}%)</span></td>
+    <td>${fmt(p6)} 单 <span style="color:#64748b;font-size:12px">(${(p6/podOrders*100).toFixed(1)}%)</span></td>
+    <td>${fmt(g6)} 单 <span style="color:#64748b;font-size:12px">(${(g6/goodsOrders*100).toFixed(1)}%)</span></td>
+    <td style="color:#475569">大宗采购 / 批发团购 / 深度拼单</td>
+  </tr>`);
+
+  // 汇总行
+  const multiOrders=totalOrders-(tot[1]||0);
+  tableRows.push(`<tr style="background:#f8fafc;font-weight:700">
+    <td>多件连带订单汇总 (≥2件)</td>
+    <td style="color:#0f172a">${fmt(multiOrders)} 单 (${(multiOrders/totalOrders*100).toFixed(1)}%)</td>
+    <td style="color:#3b82f6">${fmt(podOrders-(pod[1]||0))} 单 (${((podOrders-(pod[1]||0))/podOrders*100).toFixed(1)}%)</td>
+    <td style="color:#f59e0b">${fmt(goodsOrders-(goods[1]||0))} 单 (${((goodsOrders-(goods[1]||0))/goodsOrders*100).toFixed(1)}%)</td>
+    <td style="color:#16a34a">综合连带率：${(data.totalItems/totalOrders).toFixed(2)} 件/单</td>
+  </tr>`);
+
+  const body=tableRows.join('');
+  return panel(
+    `单笔订单商品件数分布 (连带率分析) · ${month}`,
+    `统计口径：按付款订单去重后，统计每笔订单包含的商品件数（SKU × 数量）。本月多件订单（≥2件）占比达 ${(multiOrders/totalOrders*100).toFixed(1)}%，其中百货多件占比高达 ${((goodsOrders-(goods[1]||0))/goodsOrders*100).toFixed(1)}%，是出单件数（${fmt(data.totalItems)} 件）显著高于总订单量（${fmt(totalOrders)} 单）的核心原因。`,
+    table(['购买件数档位','全店订单量 (占比)','POD 订单量 (占比)','百货订单量 (占比)','业务特征分析'],body)
+  );
+}
+
 function orderSkuPanel(c){
   const month=orderMonth(c),data=month?(ORDERS.months||{})[month]:null;
   if(!data)return'<div class="empty">暂无月度 SKU 出单量数据。</div>';
@@ -434,11 +494,12 @@ function orderSkuPanel(c){
     const body=rows.map((s,i)=>`<tr><td>${i+1}</td><td><b>${esc(s.sku)}</b></td><td style="white-space:nowrap;color:#64748b">${esc(s.series||'—')}</td><td style="max-width:300px;white-space:normal;color:#475569">${esc(s.name||'—')}</td><td><b>${fmt(s.orders)}</b></td><td>${fmt(s.items)}</td><td>${(s.orders/total*100).toFixed(2)}%</td></tr>`).join('');
     return table(['#','SKU','款式SKU','商品名称','出单量','件数','占比'],body);
   };
-  return panel(`月度 POD SKU 出单量分布 · ${month}`,`POD 订单 ${fmt(data.pod)} 单 / ${fmt(data.podItems)} 件；出单量 = 包含该 SKU 的 POD 订单数，占比以当月 POD 订单量为分母。`,skuTable(data.topSkuPod||[],data.pod))+
+  return orderBasketPanel(c)+
+    panel(`月度 POD SKU 出单量分布 · ${month}`,`POD 订单 ${fmt(data.pod)} 单 / ${fmt(data.podItems)} 件；出单量 = 包含该 SKU 的 POD 订单数，占比以当月 POD 订单量为分母。`,skuTable(data.topSkuPod||[],data.pod))+
     panel(`月度 百货 SKU 出单量分布 · ${month}`,`百货订单 ${fmt(data.goods)} 单 / ${fmt(data.goodsItems)} 件；出单量 = 包含该 SKU 的百货订单数，占比以当月百货订单量为分母。`,skuTable(data.topSkuGoods||[],data.goods));
 }
 
-function orderBoard(c){
+function orderBoardOnly(c){
   const rows=orderRows(c),t=orderTotals(rows);
   const month=orderMonth(c);
   const podShare=t.total?(t.pod/t.total*100).toFixed(2):'—';
@@ -452,7 +513,11 @@ function orderBoard(c){
   const note=(ORDERS.meta&&ORDERS.meta.note)||'';
   return head+
     panel('订单情况 · 每日订单量分布（POD / 百货 / 总量）',`口径：${(ORDERS.meta&&ORDERS.meta.source)||'马帮订单导出'}，按${(ORDERS.meta&&ORDERS.meta.dateBasis)||'付款时间'}统计；订单类型按 SKU 前缀判定（POD：BF/PF/YF/CT/CP；百货：CPPD 优先，其余归百货）。${note}`,orderTrend(c))+
-    (month?orderSkuPanel(c):'')+
+    (month?orderSkuPanel(c):'');
+}
+
+function orderBoard(c){
+  return orderBoardOnly(c)+
     (typeof fulfillmentBoard==='function'?fulfillmentBoard(c):'');
 }
 
@@ -462,19 +527,23 @@ function fulfillmentBoard(c){
   if(!F || !F.kpi) return '';
   const kpi = F.kpi || {};
   const pod = kpi.pod || {}, goods = kpi.goods || {};
+  const cohort = F.cohortKpi || {};
+  const cPod = cohort.pod || {}, cGoods = cohort.goods || {};
+  const cGoodsFull = cGoods.fullSample || {}, cPodFull = cPod.fullSample || {};
 
-  // 1. KPI 概览卡片 (均值 + 中位数并列)
+  // 1. KPI 概览卡片 (已发口径：全量发货表；全量口径：11月付款 cohort 含未发等待)
   const head = cards([
-    ['POD 实际发货时效', `${pod.medianDays || '—'} 天`, `正常中位数 ${pod.medianDays || '—'} 天 · 均值 ${pod.avgDays || '—'} 天 (样本 ${fmt(pod.sample || 0)} 单)`],
-    ['百货 实际发货时效', `${goods.medianDays || '—'} 天`, `正常中位数 ${goods.medianDays || '—'} 天 · 均值 ${goods.avgDays || '—'} 天 (样本 ${fmt(goods.sample || 0)} 单)`],
-    ['发货判定基准', '真实出库', '付款时间 ➔ 仓库发货时间（已剔除交运与回传虚拟标发）'],
-    ['超期异常预警款', `${(F.abnormalSkus || []).length} 款`, '超出大盘平均时效 50% 以上的异常滞发商品']
+    ['POD 实际发货时效', `${pod.medianDays || '—'} 天`, `已发单中位 ${pod.medianDays || '—'} 天 · 均值 ${pod.avgDays || '—'} 天 · P90 ${pod.p90Days || '—'} 天（样本 ${fmt(pod.sample || 0)} 单）`],
+    ['百货 实际发货时效', `${goods.medianDays || '—'} 天`, `已发单中位 ${goods.medianDays || '—'} 天 · 均值 ${goods.avgDays || '—'} 天 · P90 ${goods.p90Days || '—'} 天（样本 ${fmt(goods.sample || 0)} 单）`],
+    ['百货 全量发货时效', `${cGoodsFull.medianDays || '—'} 天`, `11月付款含未发 · 均值 ${cGoodsFull.avgDays || '—'} 天 · 已发率 ${cGoods.shippedRate ?? '—'}%（未发 ${fmt(cGoods.unshipped || 0)} 单，等待中位 ${cGoods.unshippedWaitMedianDays ?? '—'} 天）`],
+    ['超期异常预警款', `${(F.abnormalSkus || []).length} 款`, `超出同品类均值 50% 以上的异常滞发 SKU（POD 基准 ${pod.avgDays || '—'} 天 / 百货基准 ${goods.avgDays || '—'} 天）`]
   ]);
+  const formulaHint = `<p class="hint" style="margin:-8px 0 16px">测算公式：单笔发货时效 =（发货时间 − 付款时间）÷ 86400 天，按订单号去重，剔除 0~120 天异常值；POD = SKU 以 PF/BF/YF/CT 开头，百货 = 其余全部（含 CP* 百货 LFX 服装、CPPD 及 GHW/GZS/GDZ/GQC/GFPA* 等）。已发口径 = 2026-11-01~12-17 发货表全部已发订单（含 9~10 月付款跨月单）；全量口径 = 2026-11 付款订单（${fmt(cGoods.total || 0)} 单百货 / ${fmt(cPod.total || 0)} 单 POD），未发按截至 2026-12-17 的等待天数计入（已发率：POD ${cPod.shippedRate ?? '—'}% / 百货 ${cGoods.shippedRate ?? '—'}%；全量中位：POD ${cPodFull.medianDays ?? '—'} 天 / 百货 ${cGoodsFull.medianDays ?? '—'} 天）。</p>`;
 
-  // 2. 下单当天维度的发货履约进度图表 (匹配当前选中的日期周期，如无则展示近15天)
-  const allRates = F.dailyRates || [];
+  // 2. 下单当天维度的发货履约进度图表 (优先匹配当前选中的日期周期，如无则展示近15天)
+  const allRates = F.dailyRates || F.dailyCohortRates || [];
   let rates = allRates.filter(r => r.day >= c.s && r.day <= c.e);
-  if(rates.length === 0) rates = allRates.slice(-15);
+  // No data in this period: keep the empty state instead of showing unrelated dates.
 
   let rateChart = '<div class="empty">暂无所选周期的下单履约进度数据。</div>';
   if(rates.length > 0){
@@ -485,13 +554,13 @@ function fulfillmentBoard(c){
       const hTotal = (r.total / maxOrders) * 160;
       const hShipped = (r.shipped / maxOrders) * 160;
       const tip = [
-        `下单日期：${r.day}`,
-        `下单总单量：${fmt(r.total)} 单`,
-        `已发货单量：${fmt(r.shipped)} 单`,
-        `整体履约率：${r.rate}%`,
-        `POD 履约率：${r.podShipped}/${r.podTotal} (${r.podRate}%)`,
-        `百货履约率：${r.goodsShipped}/${r.goodsTotal} (${r.goodsRate}%)`
-      ].join('\\n');
+        `📅 下单日期：${r.day}`,
+        `📦 下单总单量：${fmt(r.total)} 单`,
+        `🚀 已发货单量：${fmt(r.shipped)} 单`,
+        `📈 整体履约率：${r.rate}%`,
+        `🎨 POD 履约率：${r.podShipped} / ${r.podTotal} (${r.podRate}%)`,
+        `🛍️ 百货履约率：${r.goodsShipped} / ${r.goodsTotal} (${r.goodsRate}%)`
+      ].join('\n');
       return `<g class="day-bar" tabindex="0" data-tip="${esc(tip)}"><title>${esc(tip)}</title>` +
         `<rect x="${x.toFixed(1)}" y="${(190 - hTotal).toFixed(1)}" width="${w.toFixed(1)}" height="${hTotal.toFixed(1)}" fill="#e2e8f0" rx="1"/>` +
         `<rect x="${x.toFixed(1)}" y="${(190 - hShipped).toFixed(1)}" width="${w.toFixed(1)}" height="${hShipped.toFixed(1)}" fill="#10b981" rx="1"/>` +
@@ -512,24 +581,54 @@ function fulfillmentBoard(c){
   let abnormalTable = '<div class="empty">未检测到异常滞发 SKU。</div>';
   if(abnormalList.length > 0){
     const body = abnormalList.slice(0, 25).map((s, i) => {
-      const tagClass = s.category === 'pod' ? 'background:#dbeafe;color:#1e40af;' : 'background:#fef3c7;color:#92400e;';
+      const isPod = (s.category || '').toLowerCase() === 'pod';
+      const catLabel = s.categoryLabel || (isPod ? 'POD' : '百货');
+      const tagClass = isPod ? 'background:#dbeafe;color:#1e40af;' : 'background:#fef3c7;color:#92400e;';
+      const sampleCount = s.orders || s.sample || 0;
+      const benchmark = isPod ? (pod.avgDays || 7.41) : (goods.avgDays || 15.56);
+      const overDaysVal = s.overDays != null ? s.overDays : (s.avgDays != null ? Math.max(0, +(s.avgDays - benchmark).toFixed(1)) : (s.overRatio ? `+${s.overRatio}%` : '—'));
+      const overDisplay = typeof overDaysVal === 'number' ? `+${overDaysVal} 天` : (String(overDaysVal).startsWith('+') ? overDaysVal : `+${overDaysVal}`);
+
       return `<tr>` +
         `<td>${i + 1}</td>` +
         `<td><b>${esc(s.sku)}</b></td>` +
-        `<td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;${tagClass}">${esc(s.categoryLabel)}</span></td>` +
+        `<td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;${tagClass}">${esc(catLabel)}</span></td>` +
         `<td style="max-width:260px;white-space:normal;color:#475569;font-size:12px;">${esc(s.name || '—')}</td>` +
         `<td><b style="color:#ef4444;">${s.avgDays} 天</b></td>` +
         `<td>${s.medianDays} 天</td>` +
-        `<td style="color:#b91c1c;font-weight:600;">+${s.overDays} 天</td>` +
-        `<td><b>${fmt(s.orders)}</b> 单</td>` +
+        `<td style="color:#b91c1c;font-weight:600;">${overDisplay}</td>` +
+        `<td><b>${fmt(sampleCount)}</b> 单</td>` +
       `</tr>`;
     }).join('');
     abnormalTable = table(['#', 'SKU', '品类', '商品名称', '平均发货天数', '发货中位数', '超出大盘基准', '影响发货单量'], body);
   }
 
-  return head +
-    panel('下单当天维度 · 截止目前实际发货履约占比', '口径：按订单付款日期汇总当天总单量，交叉比对真实出库发货库统计履约完成率；绿色填充高度代表已发货单量。支持每日同步更新。', rateChart) +
-    panel('长期未发 / 发货严重超期异常 SKU 警报榜 (Top 25)', '口径：实际出库发货天数超出大盘平均时效 50% 以上（POD基准 9.8天，百货基准 4.9天），且出单样本 ≥ 5 单的重点异常款式。', abnormalTable);
+  // 4. 当前仓库长期积压 / 滞留未发 SKU 预警榜 (原单未发且处于待处理/缺货状态)
+  const backlogList = F.backlogSkus || [];
+  let backlogTable = '<div class="empty">该历史快照没有长期未发候选；当前状态仍需核对。</div>';
+  if(backlogList.length > 0){
+    const bBody = backlogList.slice(0, 25).map((s, i) => {
+      const isPod = (s.category || '').toLowerCase() === 'pod';
+      const catLabel = s.categoryLabel || (isPod ? 'POD' : '百货');
+      const tagClass = isPod ? 'background:#dbeafe;color:#1e40af;' : 'background:#fef3c7;color:#92400e;';
+      return `<tr>` +
+        `<td>${i + 1}</td>` +
+        `<td><b>${esc(s.sku)}</b></td>` +
+        `<td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;${tagClass}">${esc(catLabel)}</span></td>` +
+        `<td style="max-width:280px;white-space:normal;color:#475569;font-size:12px;">${esc(s.name || '—')}</td>` +
+        `<td><b style="color:#dc2626;font-size:14px;">${fmt(s.unshippedOrders)} 单</b></td>` +
+        `<td><b style="color:#b91c1c;">${s.avgWaitDays} 天</b></td>` +
+        `<td>${s.maxWaitDays} 天</td>` +
+        `<td><span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;background:#fee2e2;color:#991b1b;">历史待核对</span></td>` +
+      `</tr>`;
+    }).join('');
+    backlogTable = table(['#', 'SKU', '品类', '商品名称', '积压未发单量', '平均滞留等待天数', '最长滞留天数', '异常处置状态'], bBody);
+  }
+
+  return head + formulaHint +
+    panel('下单当天维度 · 截止目前实际发货履约占比', '口径：按订单付款日期汇总当天总单量，交叉比对真实出库发货库统计履约完成率（已修正 11-15~12-15 宽表重复单号与 CP* 百货服装归类，共 47 天）；绿色填充高度代表已发货单量。', rateChart, 'fulfillment-rate-panel') +
+    panel('长期未发历史候选 SKU（需人工核对，Top 25）', '历史状态截止2026-12-17；仅表示当时待处理、待审核或配货中且未匹配发货记录。不能据此认定当前未发或缺货。请按订单号、SKU核对当前状态。', `<p class="hint">状态截止：2026-12-17。候选数量属于历史快照，当前是否已发、退款或取消，请人工核对。</p>${backlogTable}`, 'fulfillment-backlog-panel') +
+    panel('发货严重超期异常 SKU 历史警报榜 (Top 25)', `口径：已出库订单中实际发货天数超出同品类平均时效 50% 以上（POD基准 ${pod.avgDays || '—'}天，百货基准 ${goods.avgDays || '—'}天），且出单样本 ≥ 5 单的重点滞发款式。`, abnormalTable, 'fulfillment-sku-panel');
 }
 
 function periodTicketAnalytics(c){
@@ -632,6 +731,19 @@ function periodOrderTimePanel(data){
   return summary + table(['订单所属时间段 / 月份','工单数量','占有订单工单比例','占全部工单比例'], rows || '<tr><td colspan="4" class="empty">暂无匹配记录</td></tr>');
 }
 
+function sectionNav(activeSec='all'){
+  const items = [
+    {id:'all', label:'全部板块'},
+    {id:'sec-workload', label:'工作量与团队'},
+    {id:'sec-qa', label:'质检指标'},
+    {id:'sec-daily', label:'每日明细'},
+    {id:'sec-ticket', label:'工单进线与时效'},
+    {id:'sec-order', label:'订单分布'},
+    {id:'sec-fulfillment', label:'发货履约与超期'}
+  ];
+  return `<nav class="section-nav" aria-label="板块导航">${items.map(it=>`<button type="button" class="sec-btn ${it.id===activeSec?'active':''}" data-sec="${it.id}">${it.label}</button>`).join('')}</nav>`;
+}
+
 function teamBoard(c){
   const w=workloadMetrics(c.days,c.list),q=qaMetric(sampleRows(c));
   const teams=[...new Set(c.list.map(a=>a.team))];
@@ -640,34 +752,54 @@ function teamBoard(c){
   const partialDays=c.days.map(d=>iso(d.date)).filter(d=>dayMetrics(d,c.list).missing.length).sort();
   const partialTip=partialDays.length?`${partialDays.length} 天存在渠道缺数，显示待回填；总量与人均待三渠道齐全后计算。`:'';
   const taPeriod = periodTicketAnalytics(c);
-  return cards([
-    ['POD总工作量',fmt(w.total),`三渠道齐全 ${w.completeDays}/${c.days.length} 天`],
-    ['回邮工单量',fmt(w.mail),'按实际角色名累计处理量'],
-    ['人均工作量',metricCell(w.avg),'三渠道齐全日总量 ÷ 同期排班在岗人天'],
-    ['质检合格率',q.rate,`合格 ${fmt(q.passed)} / 抽检 ${fmt(q.total)}`]
-  ])+
-  panel('团队总数据 · 每日工作量与多渠道趋势','展示每日总工作量及回邮、新系统 (Salesmartly)、争议 (PayPal) 三渠道堆叠分布；悬停查看数据，点击柱体下钻个人明细。',trend(c.days,c.list))+
-  panel('分团队数据',teamNote,table(['团队','回邮','PayPal','Salesmartly','总工作量','在岗人天','人均工作量','抽检量','质检合格率','操作'],teams.map(t=>{
-    const aa=c.list.filter(a=>a.team===t),ww=workloadMetrics(c.days,aa),qq=qaMetric(sampleRows(c,aa));
-    return`<tr data-team="${esc(t)}"><td><b>${esc(t)}</b></td><td>${fmt(ww.mail)}</td><td>${fmt(ww.paypal)}</td><td>${fmt(ww.sales)}</td><td><b>${fmt(ww.total)}</b></td><td>${ww.personDays}</td><td>${metricCell(ww.avg)}</td><td>${fmt(qq.total)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td><td><span class="pill primary">查看客服 →</span></td></tr>`;
-  }).join('')))+
-  panel('质检分类指标 · 邮件与会话','按原表质检日期核算，出数截至北京时间T−2；12月起无专项。',table(['质检类型','抽检数量','合格数量','不合格数量','质检合格率'],[
-    ['general','邮件普检'],['special','邮件专检'],['chat','会话普检（CHM通道1/通道2）']
-  ].filter(([type])=>type!=='special'||hasSpecial(c)).map(([type,name])=>{
-    const qq=qaMetric(sampleRows(c).filter(r=>r.type===type));
-    return`<tr><td><b>${name}</b></td><td>${fmt(qq.total)}</td><td>${fmt(qq.passed)}</td><td>${fmt(qq.failed)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td></tr>`;
-  }).join('')))+
-  panel('每日业务明细表',`人均工作量 = 当日总量 ÷ 排班在岗人数（神）；休、假不计入。点击任意日期可下钻工单来信时段与订单时效分布。${partialTip}`,table(['日期','回邮','PayPal','Salesmartly','总工作量','在岗人数','人均工作量','抽检量','质检合格率'],c.days.map(d=>{
-    const day=iso(d.date),ww=dayMetrics(day,c.list),qq=qaMetric(sampleRows({...c,s:day,e:day})),partial=ww.missing.length>0;
-    if(qcCutoff&&day>qcCutoff){qq.total='待出数';qq.rate='待出数';}
-    const partialLabel=ww.missing.includes('mail')?'回邮待回填':'渠道待回填';
-    return`<tr data-day="${day}"><td>${day}${partial?` <span class="pill warning">${partialLabel}</span>`:''}</td><td>${ww.missing.includes('mail')?'待回填':fmt(ww.mail)}</td><td>${ww.missing.includes('paypal')?'待回填':fmt(ww.paypal)}</td><td>${ww.missing.includes('sales')?'待回填':fmt(ww.sales)}</td><td><b>${ww.total!==null?fmt(ww.total):'—'}</b></td><td>${ww.staff}</td><td>${metricCell(ww.avg)}</td><td>${qq.total==='待出数'?'待出数':fmt(qq.total)}</td><td>${qq.rate==='无'?'无':`<span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span>`}</td></tr>`;
-  }).join('')))+
-  panel(`工单进线与订单时效分析 · ${c.s} 至 ${c.e}（${taPeriod.dayCount} 天累计）`,'基于所选周期内全部工单建单时间与订单号匹配聚合：24小时累计进线走势及订单时间跨度分布。',
-    `<div style="margin-bottom:16px;">${periodHourLineChart(taPeriod.hours, taPeriod.total, taPeriod.dayCount)}</div>`+
-    periodOrderTimePanel(taPeriod)
-  )+
-  orderBoard(c);
+
+  const curSec = window._activeSection || 'all';
+
+  const secWorkload =
+    cards([
+      ['POD总工作量',fmt(w.total),`三渠道齐全 ${w.completeDays}/${c.days.length} 天`],
+      ['回邮工单量',fmt(w.mail),'按实际角色名累计处理量'],
+      ['人均工作量',metricCell(w.avg),'三渠道齐全日总量 ÷ 同期排班在岗人天'],
+      ['质检合格率',q.rate,`合格 ${fmt(q.passed)} / 抽检 ${fmt(q.total)}`]
+    ])+
+    panel('团队总数据 · 每日工作量与多渠道趋势','展示每日总工作量及回邮、新系统 (Salesmartly)、争议 (PayPal) 三渠道堆叠分布；悬停查看数据，点击柱体下钻个人明细。',trend(c.days,c.list))+
+    panel('分团队数据',teamNote,table(['团队','回邮','PayPal','Salesmartly','总工作量','在岗人天','人均工作量','抽检量','质检合格率','操作'],teams.map(t=>{
+      const aa=c.list.filter(a=>a.team===t),ww=workloadMetrics(c.days,aa),qq=qaMetric(sampleRows(c,aa));
+      return`<tr data-team="${esc(t)}"><td><b>${esc(t)}</b></td><td>${fmt(ww.mail)}</td><td>${fmt(ww.paypal)}</td><td>${fmt(ww.sales)}</td><td><b>${fmt(ww.total)}</b></td><td>${ww.personDays}</td><td>${metricCell(ww.avg)}</td><td>${fmt(qq.total)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td><td><span class="pill primary">查看客服 →</span></td></tr>`;
+    }).join('')));
+
+  const secQa =
+    panel('质检分类指标 · 邮件与会话','按原表质检日期核算，出数截至北京时间T−2；12月起无专项。',table(['质检类型','抽检数量','合格数量','不合格数量','质检合格率'],[
+      ['general','邮件普检'],['special','邮件专检'],['chat','会话普检（CHM通道1/通道2）']
+    ].filter(([type])=>type!=='special'||hasSpecial(c)).map(([type,name])=>{
+      const qq=qaMetric(sampleRows(c).filter(r=>r.type===type));
+      return`<tr><td><b>${name}</b></td><td>${fmt(qq.total)}</td><td>${fmt(qq.passed)}</td><td>${fmt(qq.failed)}</td><td><span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span></td></tr>`;
+    }).join('')));
+
+  const secDaily =
+    panel('每日业务明细表',`人均工作量 = 当日总量 ÷ 排班在岗人数（神）；休、假不计入。点击任意日期可下钻工单来信时段与订单时效分布。${partialTip}`,table(['日期','回邮','PayPal','Salesmartly','总工作量','在岗人数','人均工作量','抽检量','质检合格率'],c.days.map(d=>{
+      const day=iso(d.date),ww=dayMetrics(day,c.list),qq=qaMetric(sampleRows({...c,s:day,e:day})),partial=ww.missing.length>0;
+      if(qcCutoff&&day>qcCutoff){qq.total='待出数';qq.rate='待出数';}
+      const partialLabel=ww.missing.includes('mail')?'回邮待回填':'渠道待回填';
+      return`<tr data-day="${day}"><td>${day}${partial?` <span class="pill warning">${partialLabel}</span>`:''}</td><td>${ww.missing.includes('mail')?'待回填':fmt(ww.mail)}</td><td>${ww.missing.includes('paypal')?'待回填':fmt(ww.paypal)}</td><td>${ww.missing.includes('sales')?'待回填':fmt(ww.sales)}</td><td><b>${ww.total!==null?fmt(ww.total):'—'}</b></td><td>${ww.staff}</td><td>${metricCell(ww.avg)}</td><td>${qq.total==='待出数'?'待出数':fmt(qq.total)}</td><td>${qq.rate==='无'?'无':`<span class="pill ${rateClass(qq.passed,qq.total)}">${qq.rate}</span>`}</td></tr>`;
+    }).join('')));
+
+  const secTicket =
+    panel(`工单进线与订单时效分析 · ${c.s} 至 ${c.e}（${taPeriod.dayCount} 天累计）`,'基于所选周期内全部工单建单时间与订单号匹配聚合：24小时累计进线走势及订单时间跨度分布。',
+      `<div style="margin-bottom:16px;">${periodHourLineChart(taPeriod.hours, taPeriod.total, taPeriod.dayCount)}</div>`+
+      periodOrderTimePanel(taPeriod)
+    );
+
+  const secOrder = orderBoardOnly(c);
+  const secFulfillment = typeof fulfillmentBoard==='function'?fulfillmentBoard(c):'';
+
+  return sectionNav(curSec) +
+    `<div class="sec-container" data-section="sec-workload" ${curSec!=='all'&&curSec!=='sec-workload'?'hidden':''}>${secWorkload}</div>` +
+    `<div class="sec-container" data-section="sec-qa" ${curSec!=='all'&&curSec!=='sec-qa'?'hidden':''}>${secQa}</div>` +
+    `<div class="sec-container" data-section="sec-daily" ${curSec!=='all'&&curSec!=='sec-daily'?'hidden':''}>${secDaily}</div>` +
+    `<div class="sec-container" data-section="sec-ticket" ${curSec!=='all'&&curSec!=='sec-ticket'?'hidden':''}>${secTicket}</div>` +
+    `<div class="sec-container" data-section="sec-order" ${curSec!=='all'&&curSec!=='sec-order'?'hidden':''}>${secOrder}</div>` +
+    `<div class="sec-container" data-section="sec-fulfillment" ${curSec!=='all'&&curSec!=='sec-fulfillment'?'hidden':''}>${secFulfillment}</div>`;
 }
 
 function agentBoard(c){
@@ -710,8 +842,8 @@ function agentBoard(c){
   const worst=typeStats.slice().sort((x,y)=>x.passed/x.total-y.passed/y.total)[0];
   const best=typeStats.slice().sort((x,y)=>y.passed/y.total-x.passed/x.total)[0];
   const half=Math.floor(c.days.length/2);
-  const firstHalf=half>0?qaMetric(sampleRows({...c,e:iso(c.days[half-1].date)})):{total:0,passed:0};
-  const secondHalf=c.days.length>half?qaMetric(sampleRows({...c,s:iso(c.days[half].date)})):{total:0,passed:0};
+  const firstHalf=half>0?qaMetric(sampleRows({...c,e:iso(c.days[half-1].date)},[a])):{total:0,passed:0};
+  const secondHalf=c.days.length>half?qaMetric(sampleRows({...c,s:iso(c.days[half].date)},[a])):{total:0,passed:0};
   const diff=myRate!==null&&teamRate!==null?(myRate-teamRate)*100:null;
   const insights=[];
   const topCat=myCats[0],secondCat=myCats[1],topSub=mySubs[0];
@@ -767,7 +899,7 @@ function agentBoard(c){
   }).join(''),'wide-table'):'<div class="empty">本周期没有不合格明细，保持零缺陷 🎉</div>')+
   panel(`个人每日明细 · ${esc(a.name)} (${esc(a.id)})`,`入职：${esc(a.hireDate||'—')} · 新人保护期至：${esc(a.protectUntil||'—')} · 在岗显示为“神”，休息为“休”，请假为“假”`,table(['日期','排班状态','回邮','PayPal','Salesmartly','当日工作量','人均工作量','抽检量','质检合格率'],personalDays.map(r=>{
     const codeClass = r.code==='休'?'rest':(r.code==='假'||r.code==='年假')?'leave':r.isWork?'work':'muted';
-    return`<tr class="${r.isWork?'':'row-rest'}"><td>${r.day}</td><td><span class="pill ${codeClass}">${r.code}</span></td><td>${fmt(r.mail)}</td><td>${r.missing.includes('paypal')?'—':fmt(r.paypal)}</td><td>${r.missing.includes('sales')?'—':fmt(r.sales)}</td><td><b>${!r.isWork?'0':r.complete?fmt(r.total):`<span class="pill warning">回邮 ${fmt(r.mail)}</span>`}</b></td><td>${r.avgDisplay}</td><td>${fmt(r.qq.total)}</td><td>${r.qq.rate==='无'?'无':`<span class="pill ${rateClass(r.qq.passed,r.qq.total)}">${r.qq.rate}</span>`}</td></tr>`;
+    return`<tr class="${r.isWork?'':'row-rest'}"><td>${r.day}</td><td><span class="pill ${codeClass}">${r.code}</span></td><td>${fmt(r.mail)}</td><td>${r.missing.includes('paypal')?'—':fmt(r.paypal)}</td><td>${r.missing.includes('sales')?'—':fmt(r.sales)}</td><td><b>${!r.isWork?'0':r.complete?fmt(r.total):`<span class="pill warning">回邮 ${fmt(r.mail)}</span>`}</b></td><td>${r.avgDisplay}</td><td>${qcCutoff&&r.day>qcCutoff?'待出数':fmt(r.qq.total)}</td><td>${qcCutoff&&r.day>qcCutoff?'待出数':r.qq.total===0?'未取得抽检':`<span class="pill ${rateClass(r.qq.passed,r.qq.total)}">${r.qq.rate}</span>`}</td></tr>`;
   }).join('')));
 }
 
@@ -1010,6 +1142,20 @@ if($('reset')) $('reset').onclick=()=>{
 };
 
 if($('content')) $('content').onclick=e=>{
+  const secBtn=e.target.closest('.sec-btn');
+  if(secBtn){
+    const targetSec = secBtn.dataset.sec;
+    window._activeSection = targetSec;
+    document.querySelectorAll('.sec-btn').forEach(b => b.classList.toggle('active', b.dataset.sec === targetSec));
+    document.querySelectorAll('.sec-container').forEach(c => {
+      if(targetSec === 'all'){
+        c.hidden = false;
+      } else {
+        c.hidden = (c.dataset.section !== targetSec);
+      }
+    });
+    return;
+  }
   const a=e.target.closest('[data-agent]'),t=e.target.closest('[data-team]');
   if(a){
     tab='agent';
@@ -1024,6 +1170,30 @@ if($('content')) $('content').onclick=e=>{
 
 if($('close')) $('close').onclick=()=>$('detail')?.close();
 
+function renderTooltipContent(rawText){
+  if(!rawText) return '';
+  const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+  if(!lines.length) return '';
+  
+  let html = '<div class="tip-card">';
+  lines.forEach((line, idx) => {
+    if(idx === 0 && (line.includes('日期') || line.includes('202') || line.includes('月') || line.includes('时') || !line.includes('：'))){
+      html += `<div class="tip-title">${esc(line)}</div>`;
+    } else if(line.startsWith('💡') || line.startsWith('📌')){
+      html += `<div class="tip-foot">${esc(line)}</div>`;
+    } else if(line.includes('：')){
+      const parts = line.split('：');
+      const label = parts[0];
+      const val = parts.slice(1).join('：');
+      html += `<div class="tip-row"><span class="tip-lbl">${esc(label)}</span><span class="tip-val">${esc(val)}</span></div>`;
+    } else {
+      html += `<div class="tip-row"><span class="tip-val">${esc(line)}</span></div>`;
+    }
+  });
+  html += '</div>';
+  return html;
+}
+
 document.addEventListener('pointerover',e=>{
   const el=e.target.closest('.day-bar,.qa-bar,.qc-bar');
   if(!el)return;
@@ -1031,7 +1201,7 @@ document.addEventListener('pointerover',e=>{
   const tip=box?.querySelector('.chart-tooltip');
   if(tip&&el.dataset.tip){
     tip.hidden=false;
-    tip.textContent=el.dataset.tip;
+    tip.innerHTML=renderTooltipContent(el.dataset.tip);
   }
 });
 
